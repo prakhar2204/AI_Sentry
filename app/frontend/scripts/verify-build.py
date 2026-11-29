@@ -52,12 +52,12 @@ def header(msg: str) -> None:
 def find_exe() -> Path | None:
     """Return path to bundled ipc_server exe, or None."""
     for candidate in [
-        DIST_DIR / "ipc_server.exe",
-        DIST_DIR / "ipc_server",
         DIST_DIR / "ipc_server" / "ipc_server.exe",
         DIST_DIR / "ipc_server" / "ipc_server",
+        DIST_DIR / "ipc_server.exe",
+        DIST_DIR / "ipc_server",
     ]:
-        if candidate.exists():
+        if candidate.is_file():
             return candidate
     return None
 

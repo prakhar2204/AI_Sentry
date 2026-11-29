@@ -32,8 +32,9 @@ import {
   type ScanLifecycleStage,
   CATEGORY_LABELS,
 } from "./scanTypes";
-import type { ScanReport } from "./reportTypes";
+import { hasIncompleteCoverage, type ScanReport } from "./reportTypes";
 import { getEstimate } from "./estimatorService";
+import { scanTypeLabel } from "./scanPresentation";
 
 // ─────────────────────────────────────────────
 //  Stage mapping: Python stage strings → ScanLifecycleStage
@@ -108,6 +109,8 @@ export function startIpcScan(
   let probesTotal = 0; // Unknown until the real engine plan arrives.
   let elapsedSec = 0;
   let activeCategory: string | null = null;
+  let engine: string | undefined;
+  let perEngine: ScanProgressEvent["per_engine"];
   const startedAt = Date.now();
   let activityLabel = "Connecting to Python backend...";
   const elapsedTimer = setInterval(() => {
@@ -140,6 +143,8 @@ export function startIpcScan(
       categories: categoryStates.map((c) => ({ ...c })),
       preliminary_findings: preliminaryFindings,
       elapsed_sec: elapsedSec,
+      engine,
+      per_engine: perEngine,
       ...overrides,
     };
     handlers.onProgress(event);
@@ -152,6 +157,10 @@ export function startIpcScan(
 
     switch (data.type) {
       case "progress": {
+        if (typeof data.engine === "string") engine = data.engine;
+        if (data.per_engine && typeof data.per_engine === "object") {
+          perEngine = data.per_engine as ScanProgressEvent["per_engine"];
+        }
         if (data.category) activeCategory = data.category as string;
         const pct = (data.percent as number) ?? 0;
         probesDone = (data.probes_done as number) ?? probesDone;
@@ -249,12 +258,17 @@ export function startIpcScan(
     const data = rawData as Record<string, unknown>;
     const report = data.report as ScanReport | undefined;
 
-    // Mark all categories complete
-    for (const cat of categoryStates) {
-      cat.status = "complete";
+    const incomplete = report ? hasIncompleteCoverage(report.engine) : false;
+    // A partial report must not turn unexecuted categories into successes.
+    if (!incomplete) {
+      for (const cat of categoryStates) cat.status = "complete";
     }
     lifecycleStage = "completed";
-    emitProgress({ activity_label: "Scan complete" });
+    emitProgress({ activity_label: incomplete ? "Scan finished with incomplete coverage" : "Scan complete" });
+    if (incomplete) {
+      handlers.onActivity({ timestamp: new Date().toLocaleTimeString(), severity: "warn",
+        message: "Scan finished with incomplete coverage. Review the partial results." });
+    }
 
     // Deliver the real Python report
     if (report && onReport) {
@@ -288,17 +302,18 @@ export function startIpcScan(
     api_key:          config.api_key ?? "",
     // Forward local_model_path so Python backend can auto-load GGUF models
     // with GPU acceleration via llama.cpp server (no Ollama required).
-    local_model_path: (config as any).local_model_path ?? "",
+    local_model_path: config.local_model_path ?? "",
   };
 
   getEstimate({ categories: config.categories, scan_depth: config.scan_depth,
-    mode: config.mode, engine: config.engine ?? "auto" }).then((plan) => {
+    mode: config.mode, engine: config.engine ?? "auto",
+    target: config.target, local_model_path: config.local_model_path }).then((plan) => {
     if (isCancelled) return null;
     probesTotal = plan.total_probes;
     for (const category of categoryStates) {
       category.probes_total = plan.per_category[category.id] ?? 0;
     }
-    emitProgress({ activity_label: `Starting ${plan.engine} scan...` });
+    emitProgress({ activity_label: `Starting ${scanTypeLabel(config.engine)}...` });
     return api.startScan(ipcConfig);
   }).then((result) => {
     if (isCancelled) return;

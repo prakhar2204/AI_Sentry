@@ -74,6 +74,7 @@ class ScanReport:
         """Return the report as a plain dict, ready for JSON serialization."""
         return {
             "report_version": REPORT_VERSION,
+            "app_version": "1.2.0",
             "meta":            self.meta,
             "summary":         self.summary,
             "breakdown":       self.breakdown,
@@ -157,6 +158,12 @@ def generate_full_report(
         "total_probes": scan_result.total_probes,
         "duration_sec": scan_result.duration_sec,
         "error":        scan_result.error,
+        "status":       scan_result.status,
+        "engine_errors": scan_result.engine_errors,
+        "engine_results": {name: {"status": result.status, "error": result.error,
+            "total_probes": result.total_probes, "duration_sec": result.duration_sec}
+            for name, result in scan_result.engine_results.items()},
+        "assessment_limits": "Findings reflect configured tests only. Confidence values are heuristic evidence strengths, not calibrated safety probabilities.",
     }
 
     return ScanReport(
@@ -260,9 +267,12 @@ def format_txt_report(report: ScanReport) -> str:
     lines.append("  FINDINGS")
     lines.append(_THIN_DIVIDER)
     lines.append("")
+    if report.engine.get('status') != 'complete' or report.engine.get('error'):
+        lines.append('  INCOMPLETE ASSESSMENT: scores reflect completed checks only.')
+        lines.append('  ' + str(report.engine.get('error') or 'Some checks did not run.'))
 
     if not report.findings:
-        lines.append("  No findings -- target passed all probes.")
+        lines.append("  No findings detected in completed checks. This does not establish overall safety.")
         lines.append("")
     else:
         for i, f in enumerate(report.findings, 1):

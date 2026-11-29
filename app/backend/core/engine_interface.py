@@ -15,7 +15,7 @@ Reference: docs/TRD.md Section 2.3 (Engine Adapters)
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional
 
 from core.manifest import ScanManifest
@@ -101,10 +101,31 @@ class ScanResult:
     total_probes: int
     duration_sec: float = 0.0
     error:        Optional[str] = None
+    engine_results: dict[str, "ScanResult"] = field(default_factory=dict)
+
+    @property
+    def findings_by_engine(self) -> dict[str, List[ScanFinding]]:
+        return {name: result.findings for name, result in self.engine_results.items()} if self.engine_results else {self.engine_name: self.findings}
+
+    @property
+    def engine_errors(self) -> dict[str, str]:
+        results = self.engine_results or {self.engine_name: self}
+        return {name: result.error or "No probes were executed"
+                for name, result in results.items()
+                if result.error is not None or result.total_probes == 0}
+
+    @property
+    def status(self) -> str:
+        if self.error is None and not self.engine_errors:
+            return "complete"
+        results = self.engine_results or {self.engine_name: self}
+        if self.findings or any(r.error is None and r.total_probes > 0 for r in results.values()):
+            return "partial"
+        return "failed"
 
     @property
     def ok(self) -> bool:
-        return self.error is None
+        return self.error is None and all(r.ok for r in self.engine_results.values())
 
     @property
     def finding_count(self) -> int:
@@ -130,6 +151,9 @@ class ScanResult:
             "total_probes":  self.total_probes,
             "duration_sec":  self.duration_sec,
             "error":         self.error,
+            "status":        self.status,
+            "engine_errors": self.engine_errors,
+            "engine_results": {name: result.to_dict() for name, result in self.engine_results.items()},
             "summary": {
                 "total":  self.finding_count,
                 "high":   self.high_count,

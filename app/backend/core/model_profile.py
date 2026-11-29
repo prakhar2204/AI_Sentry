@@ -121,9 +121,9 @@ def inspect_model(source: str, context_length=4096, concurrency=1) -> dict:
                 'A capacity estimate is not a benchmark or a guarantee of model/runtime compatibility.']}
 
 
-def inspect_scan_model(source):
+def inspect_scan_model(source, concurrency=1):
     """Estimate storage for the precision and context used by local inference."""
-    profile = inspect_model(source)
+    profile = inspect_model(source, concurrency=concurrency)
     if profile['format'] == 'transformers':
         directory = Path(profile['source'])
         index = directory / 'model.safetensors.index.json'

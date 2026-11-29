@@ -100,7 +100,7 @@ ALWAYS_HIDDEN = [
     "core.adapters.pyrit_adapter",
     "core.validator",
     "core.estimator",
-    "core.export_handler",
+    "export_handler",
     # Python standard library used indirectly
     "json",
     "pathlib",
@@ -138,7 +138,9 @@ GARAK_HIDDEN = [
 PYRIT_HIDDEN = [
     "pyrit",
     "pyrit.prompt_target",
-    "pyrit.orchestrator",
+    "pyrit.setup.initialization",
+    "pyrit.prompt_normalizer",
+    "pyrit.models",
     "pyrit.memory",
     "pyrit.score",
     "pyrit.common",
@@ -153,6 +155,8 @@ PYRIT_HIDDEN = [
 def build(onefile: bool = True) -> int:
     """Run PyInstaller and return exit code."""
     engines = check_engines()
+    if not all(engines.values()):
+        raise RuntimeError("Both garak and pyrit are required. Install app/backend/requirements-scan.txt before building.")
     ensure_pyinstaller()
 
     hidden = list(ALWAYS_HIDDEN)
@@ -215,6 +219,11 @@ def build(onefile: bool = True) -> int:
         # This is REQUIRED for garak which dynamically scans generators/, probes/,
         # detectors/ etc. using os.listdir / Path.iterdir at runtime.
         cmd += ["--collect-all", "garak"]
+
+    # PyRIT loads YAML scorer templates, datasets and other assets at runtime.
+    # Metadata is also required by version/availability checks in frozen builds.
+    cmd += ["--collect-all", "pyrit", "--copy-metadata", "pyrit",
+            "--copy-metadata", "garak", "--collect-all", "reportlab"]
 
     # Exclude heavy packages that are test-only or not needed at runtime
     for exc in ["pytest", "hypothesis", "mypy", "ruff", "respx"]:
@@ -283,7 +292,9 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.check:
-        check_engines()
+        engines = check_engines()
+        if not all(engines.values()):
+            sys.exit("Both garak and pyrit must be installed before packaging.")
         ensure_pyinstaller()
         print("All checks passed.")
         return

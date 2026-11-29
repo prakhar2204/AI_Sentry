@@ -63,4 +63,54 @@ test('updates persist manual mode, announce, download once and defer installatio
   next.setBusy(false);
   await next.cmd('install');
   assert.equal(next.installs(), 1);
+  await next.cmd('install');
+  assert.equal(next.installs(), 1, 'duplicate install requests must not launch two installers');
+});
+
+test('startup checks once, downloads automatically, clamps progress and rejects foreign IPC', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentryphi-update-startup-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  let command, checks = 0, downloads = 0;
+  const updater = new EventEmitter();
+  updater.checkForUpdates = async () => { checks++; };
+  updater.downloadUpdate = async () => { downloads++; };
+  const win = {isDestroyed: () => false, webContents: {mainFrame: {}, send() {}}};
+  registerUpdates({app:{getPath: () => dir, getVersion: () => '1.2.0'},
+    ipcMain:{handle: (_, fn) => {command = fn;}}, currentWindow: () => win, busy: () => false, updater});
+  const cmd = (a, v) => command({sender:win.webContents, senderFrame:win.webContents.mainFrame}, a, v);
+  assert.equal(checks, 1);
+  updater.emit('update-available', {version:'1.3.0'});
+  assert.equal(downloads, 1);
+  updater.emit('download-progress', {percent:101.5});
+  assert.equal((await cmd('state')).percent, 100);
+  assert.equal((await cmd('state')).currentVersion, '1.2.0');
+  await assert.rejects(command({sender:{}}, 'install'), /Unknown update caller/);
+  updater.emit('update-downloaded');
+  await Promise.resolve();
+  assert.equal(updater.autoInstallOnAppQuit, true);
+  await cmd('auto', false);
+  assert.equal(updater.autoInstallOnAppQuit, false);
+});
+
+test('an installer error allows a later retry instead of permanently locking updates', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentryphi-update-retry-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const updater = new EventEmitter();
+  let command, checks = 0, installs = 0;
+  updater.checkForUpdates = async () => {checks++;};
+  updater.downloadUpdate = async () => {};
+  updater.quitAndInstall = () => {installs++; if (installs === 1) updater.emit('error', new Error('Installer locked'));};
+  const win = {isDestroyed:() => false,webContents:{mainFrame:{},send(){}}};
+  registerUpdates({app:{getPath:() => dir,getVersion:() => '1.2.0'},ipcMain:{handle:(_, fn) => {command=fn;}},
+    currentWindow:() => win,busy:() => false,updater});
+  const cmd = action => command({sender:win.webContents,senderFrame:win.webContents.mainFrame},action);
+  updater.emit('update-available',{version:'1.3.0'});
+  updater.emit('update-downloaded');
+  assert.equal((await cmd('install')).stage,'error');
+  await cmd('retry');
+  assert.equal(checks,2);
+  updater.emit('update-available',{version:'1.3.0'});
+  updater.emit('update-downloaded');
+  await cmd('install');
+  assert.equal(installs,2);
 });

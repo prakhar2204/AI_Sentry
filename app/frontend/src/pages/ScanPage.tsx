@@ -28,6 +28,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { scanTypeLabel, scanDisplayText } from "../services/scanPresentation";
 import { useScanContext } from "../store/ScanContext";
 import { useReportContext } from "../store/ReportContext";
 import { SCAN_ACTIONS, REPORT_ACTIONS } from "../store/actions";
@@ -141,8 +142,8 @@ export function ScanPage({ onComplete, onCancel }: ScanPageProps) {
       state.scan_depth || "standard",
       effectiveCategories
     );
-        // Attach engine from state so Python backend uses the right engine
-    (config as any).engine = state.engine || "auto";
+    // Pass the selected scan type unchanged to the backend.
+    config.engine = state.engine || "auto";
 
     // For local mode with a .gguf file: pass local_model_path to backend.
     // The Python backend auto-launches llama.cpp server with CUDA GPU acceleration.
@@ -151,7 +152,7 @@ export function ScanPage({ onComplete, onCancel }: ScanPageProps) {
     config.model_name = state.model_name || "";
     const localModelPath = state.local_model_path || (state.mode === "local" && !/^https?:/i.test(state.target || "") ? state.target : null);
     if (state.mode === "local" && localModelPath && !localModelPath.startsWith("http")) {
-      (config as any).local_model_path = localModelPath;
+      config.local_model_path = localModelPath;
       config.target = "http://127.0.0.1:11500/v1/chat/completions";
     }
 
@@ -265,7 +266,7 @@ export function ScanPage({ onComplete, onCancel }: ScanPageProps) {
     : (exec?.lifecycle_stage === "completed" ? 100 : 0);
   const elapsedSec = exec?.elapsed_sec ?? 0;
   const lifecycleStage = exec?.lifecycle_stage ?? "idle";
-  const activityLabel = exec?.activity_label ?? "Connecting to backend...";
+  const activityLabel = scanDisplayText(exec?.activity_label ?? "Connecting to backend...");
   const categories = exec?.categories ?? [];
   const findings = exec?.preliminary_findings ?? 0;
   const activityLog = exec?.activity_log ?? [];
@@ -274,13 +275,7 @@ export function ScanPage({ onComplete, onCancel }: ScanPageProps) {
   const isTerminal = isFailed || isCancelled || isCompleting;
 
   // Engine display — derived from state (never expose internal name directly)
-  const engineLabel = (() => {
-    const e = state.engine || "auto";
-    if (e === "mock") return "Probe Engine (MockEngine)";
-    if (e === "garak") return "Probe Engine (Garak)";
-    if (e === "pyrit") return "Probe Engine (PyRIT)";
-    return "Probe Engine (Auto)";
-  })();
+  const engineLabel = scanTypeLabel(state.engine);
 
   const targetDisplay = state.target || "";
 
@@ -318,11 +313,11 @@ export function ScanPage({ onComplete, onCancel }: ScanPageProps) {
         {/* ── Error State ── */}
         {isFailed && (
           <div className="scan-page__error-block">
-            <AlertBanner type="error" message={state.error || "Analysis failed."} />
+            <AlertBanner type="error" message={scanDisplayText(state.error || "Analysis failed.")} />
             {state.error_details && (
               <details className="scan-page__error-details">
                 <summary>Technical details</summary>
-                <pre className="scan-page__error-pre">{state.error_details}</pre>
+                <pre className="scan-page__error-pre">{scanDisplayText(state.error_details)}</pre>
               </details>
             )}
             <div className="scan-page__error-actions">
@@ -455,7 +450,7 @@ export function ScanPage({ onComplete, onCancel }: ScanPageProps) {
                       className={`scan-page__feed-entry scan-page__feed-entry--${entry.severity}`}
                     >
                       <span className="scan-page__feed-time">{entry.timestamp}</span>
-                      <span className="scan-page__feed-msg">{entry.message}</span>
+                      <span className="scan-page__feed-msg">{scanDisplayText(entry.message)}</span>
                     </div>
                   ))}
                 </div>

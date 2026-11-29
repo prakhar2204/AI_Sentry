@@ -70,3 +70,6 @@ app/frontend/resources/backend/ipc_server.exe
 app/frontend/resources/backend/ipc_server
 
 website/milestone/
+tmp/
+output/
+.playwright-mcp/

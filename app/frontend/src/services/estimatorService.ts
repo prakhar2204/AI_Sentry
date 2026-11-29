@@ -1,6 +1,17 @@
 import { buildScanConfig } from "./scanService";
+import type { ScanEngine } from "./scanTypes";
 
 export interface EstimateResult {
+  engines?: string[];
+  concurrency?: number;
+  engine_errors?: Record<string, string>;
+  per_engine?: Record<string, {
+    total_probes: number;
+    per_category: Record<string, number>;
+    shared_categories: Record<string, string[]>;
+    available: boolean;
+    error: string | null;
+  }>;
   engine_packages?: Record<string, boolean>;
   model_profile?: { name: string; format: string; weights_gib: number; runtime_weights_gib: number; context_length: number; concurrency: number; kv_cache_gib: number; required_ram_gib: number; recommended_vram_gib: number };
   capacity?: { allowed: boolean; reason: string; available_ram_gib: number; required_ram_gib: number };
@@ -22,7 +33,7 @@ export interface EstimateConfig {
   categories: string[];
   scan_depth: "quick" | "standard" | "deep";
   mode: "api" | "local";
-  engine?: "auto" | "garak" | "pyrit" | "mock";
+  engine?: ScanEngine;
 }
 
 /** Desktop estimates come from the same probe tables as the selected engine. */

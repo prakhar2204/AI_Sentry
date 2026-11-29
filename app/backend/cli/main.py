@@ -55,7 +55,7 @@ from services.report_service import store_report
 #  Version
 # ─────────────────────────────────────────────
 
-__version__ = "0.1.0-dev"
+__version__ = "1.2.0"
 
 
 # ─────────────────────────────────────────────
@@ -172,13 +172,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan_parser.add_argument(
         "--engine",
-        choices=["garak", "pyrit", "both"],
+        choices=["auto", "garak", "pyrit", "both"],
         default="garak",
         metavar="<engine>",
         help=(
             "Scan engine to use: 'garak' (default), 'pyrit', or 'both'. "
-            "In 'both' mode garak runs first, then pyrit; results are reported "
-            "separately with no cross-engine merging."
+            "In 'both' mode both engines run concurrently and produce a combined report."
         ),
     )
 
@@ -300,20 +299,6 @@ def handle_scan(args: argparse.Namespace) -> int:
     print(f"  [INFO] Starting scan engine ({engine_name})...")
     print(f"  [INFO] Manifest ID: {manifest.manifest_id}\n")
 
-    if engine_name == "both":
-        # Run garak pipeline then pyrit pipeline sequentially.
-        # Each gets its own ScanResult → scorer → recommender → report.
-        print("  [ENGINE: both] Running Garak engine first, then PyRIT.\n")
-        rc_garak = _run_full_pipeline(
-            args=args, manifest=manifest, api_key=api_key,
-            engine_name="garak", out_dir=out_dir,
-        )
-        rc_pyrit = _run_full_pipeline(
-            args=args, manifest=manifest, api_key=api_key,
-            engine_name="pyrit", out_dir=out_dir,
-        )
-        return max(rc_garak, rc_pyrit)
-
     return _run_full_pipeline(
         args=args, manifest=manifest, api_key=api_key,
         engine_name=engine_name, out_dir=out_dir,
@@ -358,10 +343,19 @@ def _run_full_pipeline(
     """
     scan_result = run_engine(manifest, engine_name=engine_name, output_dir=out_dir)
 
-    if not scan_result.ok:
+    if scan_result.status == 'failed':
         print_scan_error(scan_result)
         print("  Scan engine failed. Check the error above.\n")
         return 1
+
+    if scan_result.status == 'partial':
+        print("Incomplete assessment: " + str(scan_result.error))
+    from core.normalizer import normalize_findings
+    from core.engine_interface import ScanFinding
+    normalized = normalize_findings(scan_result.findings_by_engine)
+    scan_result.findings = [ScanFinding(category=r.category, severity=r.severity,
+        confidence=r.confidence, evidence='\n\n'.join(r.all_evidence),
+        source=','.join(r.engine_sources), probe_id=','.join(r.probe_ids)) for r in normalized.records]
 
     # -- 10. Risk scoring ------------------------------------------
     risk_report = score_scan_result(scan_result)

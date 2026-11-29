@@ -156,11 +156,11 @@ no optional extras). Listed for audit / licence-awareness purposes.
 > is ever bundled as a binary distribution (PyInstaller / cx_Freeze), a
 > formal legal review of GPL-3.0 implications is required before release.
 
-> **`datasets` version conflict:** `pyrit==1.1.0` requires `datasets>=4.8.0`.
-> `garak==0.17.0` requires `datasets<4.0`. Both can coexist because Garak
-> runs as a subprocess (CLI mode), not as an imported Python module inside the
-> same process. The installed `datasets` version satisfies PyRIT; Garak never
-> imports it from the same interpreter. See D-022 for the formal decision.
+> **Dependency compatibility (27 November 2026):** The installed combination is
+> `garak==0.17.1`, `pyrit==1.1.0`, and `datasets==5.2.0`.
+> `pip check` reported no broken requirements. A subprocess using the same
+> Python environment does not isolate dependency versions; incompatible future
+> requirements would need separately resolved environments.
 
 ---
 

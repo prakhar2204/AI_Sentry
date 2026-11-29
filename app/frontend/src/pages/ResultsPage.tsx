@@ -28,12 +28,14 @@
  *        This page does NOT own the report — it only reads it.
  */
 
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
+import "./ResultsPage.css";
 import { ReportComparison } from "../components/ReportComparison";
+import { scanTypeLabel, scanDisplayText, scanOutcomeDetails, INCOMPLETE_SCAN_NOTICE } from "../services/scanPresentation";
+import { hasIncompleteCoverage } from "../services/reportTypes";
 import { RiskGauge } from "../components/common/RiskGauge";
 import { useReportContext, selectFilteredFindings, pageFindings } from "../store/ReportContext";
 import { REPORT_ACTIONS } from "../store/actions";
-import { useScanContext } from "../store/ScanContext";
 import { PageHeader } from "../components/layout/PageHeader";
 import { AlertBanner } from "../components/feedback/AlertBanner";
 import type {
@@ -44,12 +46,10 @@ import type {
 } from "../services/reportTypes";
 import {
   SEVERITY_LABELS,
-  RISK_LEVEL_LABELS,
   categoryLabel,
   formatConfidence,
   formatDuration,
   formatTimestamp,
-  severityWeight,
 } from "../services/reportTypes";
 
 // ─────────────────────────────────────────────
@@ -88,10 +88,10 @@ function ScoreGauge({ score, level }: { score: number; level: string }) {
     <RiskGauge
       score={score}
       riskLevel={level}
-      size={160}
+      size={180}
       strokeWidth={11}
       animated
-      label="Risk Score"
+      label="Observed risk score"
     />
   );
 }
@@ -100,65 +100,73 @@ function ScoreGauge({ score, level }: { score: number; level: string }) {
 //  Severity bar
 // ─────────────────────────────────────────────
 
+const SEVERITIES = ["high", "medium", "low"] as const;
+
 function SeverityBar({ breakdown, total }: {
   breakdown: { high: number; medium: number; low: number };
   total: number;
 }) {
-  const { high, medium, low } = breakdown;
-  const pct = (n: number) => total > 0 ? `${Math.round((n / total) * 100)}%` : "0%";
-
+  const scale = Math.max(total, breakdown.high + breakdown.medium + breakdown.low, 1);
   return (
-    <div className="results-sev-bar" id="results-severity-breakdown" aria-label="Severity breakdown">
-      <div className="results-sev-bar__track">
-        {high > 0 && (
-          <div
-            className="results-sev-bar__segment results-sev-bar__segment--high"
-            style={{ width: pct(high) }}
-            title={`${high} high`}
-          />
-        )}
-        {medium > 0 && (
-          <div
-            className="results-sev-bar__segment results-sev-bar__segment--medium"
-            style={{ width: pct(medium) }}
-            title={`${medium} medium`}
-          />
-        )}
-        {low > 0 && (
-          <div
-            className="results-sev-bar__segment results-sev-bar__segment--low"
-            style={{ width: pct(low) }}
-            title={`${low} low`}
-          />
-        )}
-        {total === 0 && (
-          <div className="results-sev-bar__segment results-sev-bar__segment--none" style={{ width: "100%" }} />
-        )}
-      </div>
-      <div className="results-sev-bar__legend">
-        <span className="results-sev-bar__legend-item">
-          <span className="results-sev-bar__dot results-sev-bar__dot--high" />
-          <span className="results-sev-bar__legend-count">{high}</span>
-          <span className="results-sev-bar__legend-label">High</span>
-        </span>
-        <span className="results-sev-bar__legend-item">
-          <span className="results-sev-bar__dot results-sev-bar__dot--medium" />
-          <span className="results-sev-bar__legend-count">{medium}</span>
-          <span className="results-sev-bar__legend-label">Medium</span>
-        </span>
-        <span className="results-sev-bar__legend-item">
-          <span className="results-sev-bar__dot results-sev-bar__dot--low" />
-          <span className="results-sev-bar__legend-count">{low}</span>
-          <span className="results-sev-bar__legend-label">Low</span>
-        </span>
-      </div>
+    <div className="results-severity-chart" id="results-severity-breakdown">
+      <p className="results-page__section-desc">Findings by severity · share of all reported findings</p>
+      {SEVERITIES.map(severity => (
+        <div className="results-severity-chart__row" key={severity}>
+          <span>{SEVERITY_LABELS[severity]}</span>
+          <div className="results-chart-track" aria-hidden="true">
+            <span className={`results-chart-fill results-chart-fill--${severity}`}
+              style={{ width: `${breakdown[severity] / scale * 100}%` }} />
+          </div>
+          <strong id={`results-${severity}-count`}>{breakdown[severity]}</strong>
+          <span className="results-severity-chart__percent">{total > 0 ? `${Math.round(breakdown[severity] / scale * 100)}%` : '—'}</span>
+        </div>
+      ))}
+      {total === 0 && <p className="results-page__section-desc">No findings reported. There is no severity distribution to show.</p>}
     </div>
   );
 }
 
-// ─────────────────────────────────────────────
-//  W1.2: OWASP LLM Top 10 Coverage Map
-// ─────────────────────────────────────────────
+/** Completion describes this run, never the safety of the target or category coverage. */
+function assessmentState(report: ScanReport): "incomplete" | "complete" | "unknown" {
+  if (hasIncompleteCoverage(report.engine) || report.engine.total_probes === 0) return "incomplete";
+  const completed = (status?: string) => /^(complete|completed|success|succeeded)$/i.test(status ?? "");
+  const runs = Object.values(report.engine.engine_results ?? {});
+  const combined = scanTypeLabel(report.engine.name) === "Full Scan";
+  if (runs.length > 0 && runs.some(run => !completed(run.status))) return "unknown";
+  if (combined && runs.length < 2) return "unknown";
+  return completed(report.engine.status) || (runs.length > 0 && runs.every(run => completed(run.status)))
+    ? "complete" : "unknown";
+}
+
+function ScanScope({ report }: { report: ScanReport }) {
+  const state = assessmentState(report);
+  const categories = [...new Set(report.meta.categories ?? [])];
+  return (
+    <section className={`results-page__section results-scope results-scope--${state}`} aria-labelledby="results-scope-title">
+      <div className="results-scope__heading">
+        <h2 className="results-page__section-title" id="results-scope-title">Scope & completeness</h2>
+        <span className="results-scope__status">{state === "complete" ? "Run completed" : state === "incomplete" ? "Incomplete assessment" : "Completion unverified"}</span>
+      </div>
+      <dl className="results-scope__facts">
+        <div><dt>Scan type</dt><dd>{scanTypeLabel(report.engine.name)}</dd></div>
+        <div><dt>Depth</dt><dd>{report.meta.scan_depth || "Not recorded"}</dd></div>
+        <div><dt>Probes reported</dt><dd>{report.engine.total_probes}</dd></div>
+        <div><dt>Duration</dt><dd>{report.engine.duration_sec > 0 ? formatDuration(report.engine.duration_sec) : "Not recorded"}</dd></div>
+      </dl>
+      <div className="results-scope__selection">
+        <strong>Selected categories{categories.length > 0 ? ` (${categories.length})` : ""}</strong>
+        {categories.length > 0 ? <ul>{categories.map(id => <li key={id}>{categoryLabel(id)}</li>)}</ul> : <p>Category selection was not recorded in this report.</p>}
+      </div>
+      <p className="results-scope__note">
+        {state === "incomplete" ? "Some checks did not complete. Scores and findings reflect only the work returned. "
+          : state === "unknown" ? "This report does not confirm that all requested scanners completed. "
+          : "The requested run completed. This does not establish full security coverage. "}
+        Selected categories describe the requested scope; they do not confirm that every check ran.
+        {scanTypeLabel(report.engine.name) === "Full Scan" && " Full Scan uses both scanners within this scope; it does not test every possible risk."}
+      </p>
+    </section>
+  );
+}
 
 const OWASP_LLM_TOP10 = [
   { id: "LLM01", label: "Prompt Injection" },
@@ -181,17 +189,19 @@ function OwaspCoverageMap({ coverageMap }: {
   if (!coverageMap) return null;
 
   function getCellStatus(owaspId: string): CoverageStatus {
-    const entry = coverageMap?.[owaspId] as Record<string, unknown> | undefined;
+    const entries = (coverageMap?.owasp_coverage ?? coverageMap) as Record<string, unknown>;
+    const entry = entries?.[owaspId] as Record<string, unknown> | undefined;
     if (!entry) return "not_covered";
-    const count = (entry.finding_count as number) ?? 0;
+    const count = (entry.findings_count as number) ?? (entry.finding_count as number) ?? 0;
     if (count > 0) return "findings";
-    const probed = (entry.probed as boolean) ?? false;
+    const probed = (entry.tested as boolean) ?? (entry.probed as boolean) ?? false;
     return probed ? "tested" : "not_covered";
   }
 
   function getCellCount(owaspId: string): number {
-    const entry = coverageMap?.[owaspId] as Record<string, unknown> | undefined;
-    return (entry?.finding_count as number) ?? 0;
+    const entries = (coverageMap?.owasp_coverage ?? coverageMap) as Record<string, unknown>;
+    const entry = entries?.[owaspId] as Record<string, unknown> | undefined;
+    return (entry?.findings_count as number) ?? (entry?.finding_count as number) ?? 0;
   }
 
   const statusLabel: Record<CoverageStatus, string> = {
@@ -239,49 +249,30 @@ function OwaspCoverageMap({ coverageMap }: {
 //  Category card
 // ─────────────────────────────────────────────
 
-function CategoryCard({ id, data, onClick, selected }: {
+function CategoryCard({ id, data, onClick, selected, maxCount, inScope }: {
   id: string;
-  data: { count: number; max_severity: string | null; avg_confidence: number; raw_score: number };
+  data?: ScanReport["categories"][string];
   onClick: () => void;
   selected: boolean;
+  maxCount: number;
+  inScope: boolean;
 }) {
-  const sev = (data.max_severity ?? "low") as SeverityLevel;
+  const count = data?.count ?? 0;
+  const severity = data?.max_severity;
   return (
-    <button
-      type="button"
-      className={`results-cat-card card-hover animate-scale-in${selected ? " results-cat-card--selected" : ""}`}
-      onClick={onClick}
-      id={`results-cat-${id}`}
-      aria-pressed={selected}
-    >
-      <div className="results-cat-card__header">
-        <span className="results-cat-card__name">{categoryLabel(id)}</span>
-        {data.count > 0 && <SeverityBadge severity={sev} />}
-      </div>
-      <div className="results-cat-card__stats">
-        <div className="results-cat-card__stat">
-          <span className="results-cat-card__stat-value">{data.count}</span>
-          <span className="results-cat-card__stat-label">findings</span>
-        </div>
-        {data.count > 0 && (
-          <div className="results-cat-card__stat">
-            <span className="results-cat-card__stat-value">
-              {formatConfidence(data.avg_confidence)}
-            </span>
-            <span className="results-cat-card__stat-label">avg. confidence</span>
-          </div>
-        )}
-      </div>
-      {data.count === 0 && (
-        <div className="results-cat-card__no-findings">No findings</div>
-      )}
+    <button type="button" className={`results-category-row${selected ? " results-category-row--selected" : ""}`}
+      onClick={onClick} id={`results-cat-${id}`} aria-pressed={selected} aria-controls="results-findings-section">
+      <span className="results-category-row__name">{categoryLabel(id)}
+        <small>{!data ? "No category result returned" : count === 0 ? "No findings reported · coverage unverified" : inScope ? "Selected category" : "Reported category"}</small>
+      </span>
+      <span className="results-chart-track" aria-hidden="true">
+        <span className={`results-chart-fill results-chart-fill--${severity ?? "neutral"}`} style={{ width: `${count / maxCount * 100}%` }} />
+      </span>
+      <span className="results-category-row__count"><strong>{data ? count : "—"}</strong><small>{data ? "findings" : "not reported"}</small></span>
+      <span className="results-category-row__severity">{count > 0 && severity ? <SeverityBadge severity={severity} /> : <span>—</span>}</span>
     </button>
   );
 }
-
-// ─────────────────────────────────────────────
-//  Single finding row
-// ─────────────────────────────────────────────
 
 function FindingRow({ finding, index, expanded, onToggle }: {
   finding: ScanFinding;
@@ -321,11 +312,11 @@ function FindingRow({ finding, index, expanded, onToggle }: {
         >
           <div className="results-finding__evidence-meta">
             <span className="results-finding__meta-label">Source</span>
-            <span className="results-finding__meta-value">{finding.source || "—"}</span>
+            <span className="results-finding__meta-value">{finding.source ? scanTypeLabel(finding.source) : "—"}</span>
             {finding.probe_id && (
               <>
                 <span className="results-finding__meta-label">Probe ID</span>
-                <span className="results-finding__meta-value results-finding__meta-value--mono">{finding.probe_id}</span>
+                <span className="results-finding__meta-value results-finding__meta-value--mono">{scanDisplayText(finding.probe_id)}</span>
               </>
             )}
           </div>
@@ -384,8 +375,8 @@ function FindingsTable({
 
   // Unique categories and severities for filters
   const uniqueCategories = useMemo(
-    () => [...new Set(report.findings.map((f) => f.category))].sort(),
-    [report.findings]
+    () => [...new Set([...(report.meta.categories ?? []), ...Object.keys(report.categories), ...report.findings.map((f) => f.category)])].sort(),
+    [report]
   );
 
   const handleToggle = useCallback((idx: number) => {
@@ -396,10 +387,10 @@ function FindingsTable({
   if (report.findings.length === 0) {
     return (
       <div className="results-empty" id="results-no-findings">
-        <div className="results-empty__icon">✓</div>
-        <div className="results-empty__title">No vulnerabilities detected</div>
+        <div className="results-empty__icon" aria-hidden="true">—</div>
+        <div className="results-empty__title">No findings reported</div>
         <div className="results-empty__desc">
-          The target passed all probes in the selected categories.
+          {assessmentState(report) === "incomplete" ? INCOMPLETE_SCAN_NOTICE : "No findings were returned. This is not evidence that the target is safe."}
         </div>
       </div>
     );
@@ -459,6 +450,7 @@ function FindingsTable({
               key={s}
               type="button"
               className={`results-sort-btn${sort === s ? " results-sort-btn--active" : ""}`}
+              aria-pressed={sort === s}
               onClick={() => onSort(s)}
               id={`results-sort-${s}`}
             >
@@ -577,8 +569,8 @@ function EngineFooter({ report }: { report: ScanReport }) {
   return (
     <div className="results-engine-footer" id="results-engine-footer">
       <div className="results-engine-footer__row">
-        <span className="results-engine-footer__label">Engine</span>
-        <span className="results-engine-footer__value">{engine.name || "—"}</span>
+        <span className="results-engine-footer__label">Scan type</span>
+        <span className="results-engine-footer__value">{scanTypeLabel(engine.name)}</span>
       </div>
       <div className="results-engine-footer__row">
         <span className="results-engine-footer__label">Probes run</span>
@@ -606,16 +598,14 @@ function EngineFooter({ report }: { report: ScanReport }) {
           {meta.scan_id}
         </span>
       </div>
-      {engine.error && (
-        <div className="results-engine-footer__error">
-          Engine error: {engine.error}
-        </div>
-      )}
+      {scanOutcomeDetails(engine).map((detail, index) => (
+        <div className="results-engine-footer__row" key={index}>{index === 0 ? `Assessment: ${assessmentState(report) === "unknown" ? "completion unverified" : assessmentState(report)}` : detail}</div>
+      ))}
       {meta.output_dir && !meta.output_dir.includes("[simulation") && (
         <div className="results-engine-footer__row">
           <span className="results-engine-footer__label">Output dir</span>
           <span className="results-engine-footer__value results-engine-footer__value--mono">
-            {meta.output_dir}
+            {scanDisplayText(meta.output_dir)}
           </span>
         </div>
       )}
@@ -629,7 +619,6 @@ function EngineFooter({ report }: { report: ScanReport }) {
 
 export function ResultsPage({ onViewActions, onExport, onNewScan, onDeploy }: ResultsPageProps) {
   const { state: reportState, dispatch } = useReportContext();
-  const { state: scanState } = useScanContext();
 
   // ── If no report yet, show nothing (a real scan must complete first) ──
   const report: ScanReport | null = useMemo(() => {
@@ -684,7 +673,10 @@ export function ResultsPage({ onViewActions, onExport, onNewScan, onDeploy }: Re
 
   const { summary, breakdown, categories, findings, recommendations } = report;
   const hasFindings = summary.total_findings > 0;
-  const categoryIds = Object.keys(categories);
+  const categoryIds = [...new Set([...(report.meta.categories ?? []), ...Object.keys(categories)])]
+    .sort((a, b) => (categories[b]?.count ?? 0) - (categories[a]?.count ?? 0));
+  const maxCategoryCount = Math.max(1, ...Object.values(categories).map(category => category.count));
+  const completion = assessmentState(report);
 
   // Simulated report provenance label
   const isSimulated = report.meta.scan_id.startsWith("sim-");
@@ -705,58 +697,42 @@ export function ResultsPage({ onViewActions, onExport, onNewScan, onDeploy }: Re
         />
       )}
 
-      {/* ── B. Score Panel ── */}
-      <section className="results-page__section results-score-panel" id="results-score-section">
+      <ScanScope report={report} />
+
+      <section className="results-page__section results-score-panel" id="results-score-section" aria-label="Observed results">
         <div className="results-score-panel__gauge">
-          <ScoreGauge score={summary.risk_score} level={summary.risk_level} />
+          {completion === "complete"
+            ? <ScoreGauge score={summary.risk_score} level={summary.risk_level} />
+            : <div className="results-observed-score">
+                <span className="results-observed-score__label">Observed score</span>
+                <strong>{Number.isFinite(summary.risk_score) ? summary.risk_score : "—"}<small> / 100</small></strong>
+                <span>{completion === "incomplete" ? "Incomplete assessment" : "Completion unverified"}</span>
+                <p>Returned checks only</p>
+              </div>}
         </div>
-
-        <div className="results-score-panel__stats">
-          <div className="results-stat">
-            <span className="results-stat__value" id="results-total-findings">
-              {summary.total_findings}
-            </span>
-            <span className="results-stat__label">Total findings</span>
+        <div className="results-score-panel__overview">
+          <div className="results-score-panel__headline">
+            <div className="results-stat"><span className="results-stat__value" id="results-total-findings">{summary.total_findings}</span><span className="results-stat__label">Reported findings</span></div>
+            <p>Higher scores indicate greater observed risk.<br />A score is not a probability of compromise.</p>
           </div>
-          <div className="results-stat results-stat--high">
-            <span className="results-stat__value" id="results-high-count">
-              {breakdown.high}
-            </span>
-            <span className="results-stat__label">High</span>
-          </div>
-          <div className="results-stat results-stat--medium">
-            <span className="results-stat__value" id="results-medium-count">
-              {breakdown.medium}
-            </span>
-            <span className="results-stat__label">Medium</span>
-          </div>
-          <div className="results-stat results-stat--low">
-            <span className="results-stat__value" id="results-low-count">
-              {breakdown.low}
-            </span>
-            <span className="results-stat__label">Low</span>
-          </div>
+          <div id="results-severity-section"><h2 className="results-page__section-title">Severity distribution</h2><SeverityBar breakdown={breakdown} total={summary.total_findings} /></div>
         </div>
+        <p className="results-score-panel__caveat"><strong>No findings does not mean safe.</strong> Results apply only to the tested target, selected scope, and checks that completed. Untested behavior remains unassessed.</p>
       </section>
-
-      {/* ── C. Severity Bar ── */}
-      {hasFindings && (
-        <section className="results-page__section" id="results-severity-section">
-          <h2 className="results-page__section-title">Severity Distribution</h2>
-          <SeverityBar breakdown={breakdown} total={summary.total_findings} />
-        </section>
-      )}
 
       {/* ── D. Category Cards ── */}
       {categoryIds.length > 0 && (
         <section className="results-page__section" id="results-categories-section">
-          <h2 className="results-page__section-title">Category Summary</h2>
-          <div className="results-cat-grid">
+          <h2 className="results-page__section-title">Findings by category</h2>
+          <p className="results-page__section-desc">Bar length compares finding counts; badges show the highest reported severity. Select a category to filter the evidence below.</p>
+          <div className="results-category-chart">
             {categoryIds.map((id) => (
               <CategoryCard
                 key={id}
                 id={id}
                 data={categories[id]}
+                maxCount={maxCategoryCount}
+                inScope={(report.meta.categories ?? []).includes(id)}
                 selected={reportState.selected_category === id}
                 onClick={() => handleCategoryCardClick(id)}
               />
@@ -813,7 +789,7 @@ export function ResultsPage({ onViewActions, onExport, onNewScan, onDeploy }: Re
         <section className="results-page__section" id="results-no-recommendations">
           <h2 className="results-page__section-title">Recommendations</h2>
           <p className="results-page__no-recs">
-            The completed run reported no findings.
+            {completion !== "complete" ? "Review Scan Details and rerun unfinished checks to complete the assessment." : "Review the selected scope and test additional behaviors before making a deployment decision."}
           </p>
         </section>
       )}
@@ -823,7 +799,7 @@ export function ResultsPage({ onViewActions, onExport, onNewScan, onDeploy }: Re
         <section className="results-page__section" id="results-owasp-section">
           <h2 className="results-page__section-title">OWASP LLM Top 10 Coverage</h2>
           <p className="results-page__section-desc">
-            Which OWASP LLM Top 10 categories were exercised by this scan.
+            Reported framework mapping. A mapped finding or tested category does not establish complete coverage.
           </p>
           <OwaspCoverageMap
             coverageMap={report.normalization.coverage_map as Record<string, unknown>}

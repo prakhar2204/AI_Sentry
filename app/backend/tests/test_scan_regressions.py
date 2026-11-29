@@ -22,7 +22,10 @@ class ScanRegressions(unittest.TestCase):
         self.assertEqual(result.deleted, ['owned-resource'])
         self.assertEqual(request.call_count, 2)
 
-    def test_local_file_target_starts_model_even_without_separate_path(self):
+    @patch('core.model_profile.inspect_scan_model', return_value={'format': 'gguf', 'files': []})
+    @patch('core.model_profile.capacity_check', return_value={'allowed': True})
+    @patch('core.model_profile.artifact_digest', return_value='fixture-digest')
+    def test_local_file_target_starts_model_even_without_separate_path(self, _digest, _capacity, _profile):
         from core.engine_interface import ScanResult
         with patch('ipc_server._emit') as emit, patch('core.local_model_server.detect_gpu', return_value={'available': False}), patch(
             'core.local_model_server.start_local_model', return_value='http://127.0.0.1:11500/v1/chat/completions'

@@ -33,7 +33,7 @@ export function UpdateSettings({ startup }: { startup: boolean }) {
       void api?.updateCommand?.('install').catch(() => setError('Restart to finish installing.'));
     }
   }, [state, startup, api]);
-  async function command(action: 'auto' | 'download' | 'retry' | 'queue', value?: boolean) {
+  async function command(action: 'auto' | 'download' | 'retry' | 'queue' | 'install', value?: boolean) {
     setError('');
     if (action === 'download' || action === 'queue') manual.current = true;
     if (action === 'auto') manual.current = false;
@@ -57,8 +57,9 @@ export function UpdateSettings({ startup }: { startup: boolean }) {
       <label><input type="checkbox" checked={state.automatic} onChange={e => void command('auto', e.target.checked)}/> Automatic updates</label>
       <p role="status">{error || labels[state.stage]} {state.version}</p>
       {state.stage === 'development' && <p>Your preference is saved. GitHub release downloads and installation are available in an installed build. This development session receives source changes live.</p>}
+      {state.stage !== 'development' && <p>Downloads run in the background. Automatic updates restart the app only at an untouched startup screen; once you begin working, installation waits until you quit.</p>}
       {state.stage === 'available' && <button onClick={() => void command('download')}>Download update</button>}
-      {state.stage === 'ready' && (state.installOnExit ? <small>Ready to install when you quit.</small> : <button onClick={() => void command('queue')}>Install update on exit</button>)}
+      {state.stage === 'ready' && (state.installOnExit ? <><small>Ready to install when you quit.</small><button onClick={() => void command('install')}>Restart and install</button><small>Finish any active scan or export before restarting.</small></> : <button onClick={() => void command('queue')}>Install update on exit</button>)}
       {state.stage === 'error' && <button onClick={() => void command('retry')}>Retry</button>}
       {state.stage === 'current' && <button onClick={() => void command('retry')}>Check for updates</button>}
     </div></details>;

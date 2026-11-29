@@ -13,6 +13,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from "react";
+import { scanTypeLabel, scanDisplayText } from "../services/scanPresentation";
 import { useScanContext } from "../store/ScanContext";
 import { SCAN_ACTIONS } from "../store/actions";
 import { PageHeader } from "../components/layout/PageHeader";
@@ -153,7 +154,7 @@ export function EstimatePage({ onContinue, onBack }: EstimatePageProps) {
 
       <div className="estimate-page__content">
         {estimate?.capacity && <AlertBanner type={estimate.capacity.allowed ? 'info' : 'error'}
-          message={estimate.capacity.reason} />}
+          message={scanDisplayText(estimate.capacity.reason)} />}
 
 
         {/* ── Loading State ── */}
@@ -168,7 +169,7 @@ export function EstimatePage({ onContinue, onBack }: EstimatePageProps) {
         {/* ── Error State ── */}
         {error && !loading && (
           <div className="estimate-page__error">
-            <AlertBanner type="error" message={error} />
+            <AlertBanner type="error" message={scanDisplayText(error)} />
             <div className="estimate-page__error-actions">
               <button
                 type="button"
@@ -207,6 +208,13 @@ export function EstimatePage({ onContinue, onBack }: EstimatePageProps) {
             {/* ── A. Scan Overview ── */}
             <section className="estimate-page__section">
               <h2 className="estimate-page__section-title">Scan Overview</h2>
+              <p>{state.engine === "both"
+                ? "Full Scan uses two workers. Total probes combine both workers for the selected categories; each worker may send multiple model requests per probe."
+                : "Auto Scan uses one worker for the selected categories."}</p>
+              {Object.entries(estimate.engine_errors ?? {}).map(([name, message]) => (
+                <AlertBanner key={name} type="warning"
+                  message={`${scanTypeLabel(name)}: ${scanDisplayText(message)}. Coverage will be incomplete if this worker cannot run.`} />
+              ))}
               <dl className="estimate-page__stats">
                 <div className="estimate-page__stat-row">
                   <dt className="estimate-page__stat-label">Total Probes</dt>
@@ -239,15 +247,15 @@ export function EstimatePage({ onContinue, onBack }: EstimatePageProps) {
                   </dd>
                 </div>
                 <div className="estimate-page__stat-row">
-                  <dt className="estimate-page__stat-label">Scan Engine</dt>
+                  <dt className="estimate-page__stat-label">Scan Type</dt>
                   <dd className="estimate-page__stat-value" id="stat-engine">
-                    {estimate.engine}
+                    {scanTypeLabel(estimate.engine === "Browser simulation" ? estimate.engine : state.engine)}
                   </dd>
                 </div>
                 {estimate.engine_packages && <div className="estimate-page__stat-row">
-                  <dt className="estimate-page__stat-label">Backend packages</dt>
+                  <dt className="estimate-page__stat-label">Scanner availability</dt>
                   <dd className="estimate-page__stat-value">{Object.entries(estimate.engine_packages).map(([name, installed]) =>
-                    (name === 'pyrit' ? 'PyRIT' : 'Garak') + (installed ? ' installed' : ' unavailable')).join(' · ')}</dd>
+                    scanTypeLabel(name) + (installed ? ' installed' : ' unavailable')).join(' · ')}</dd>
                 </div>}
               </dl>
             </section>
@@ -357,7 +365,7 @@ export function EstimatePage({ onContinue, onBack }: EstimatePageProps) {
             {/* ── C. Per-Category Breakdown ── */}
             <section className="estimate-page__section">
               <h2 className="estimate-page__section-title">Category Breakdown</h2>
-              <p>{estimate.note}</p>
+              <p>{scanDisplayText(estimate.note)}</p>
               <table className="estimate-page__table">
                 <thead>
                   <tr>

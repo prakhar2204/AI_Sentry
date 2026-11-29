@@ -11,6 +11,7 @@ function registerUpdates({ app, ipcMain, currentWindow, busy, updater, enabled =
   let state = { automatic, stage: enabled ? 'checking' : 'development',
     currentVersion: app.getVersion(), version: '', percent: 0, installOnExit: false };
   let authorizedDownload = false;
+  let installing = false;
   function set(change) {
     state = { ...state, ...change };
     const win = currentWindow();
@@ -28,7 +29,7 @@ function registerUpdates({ app, ipcMain, currentWindow, busy, updater, enabled =
     catch { set({stage: 'error'}); }
   }
   async function check() {
-    if (!autoUpdater) return;
+    if (!autoUpdater || installing || ['downloading', 'ready'].includes(state.stage)) return;
     set({stage: 'checking'});
     try { await autoUpdater.checkForUpdates(); }
     catch { set({stage: 'error'}); }
@@ -38,8 +39,8 @@ function registerUpdates({ app, ipcMain, currentWindow, busy, updater, enabled =
     if (automatic) void download();
   });
   autoUpdater?.on('update-not-available', () => set({stage: 'current'}));
-  autoUpdater?.on('download-progress', p => set({percent: Math.floor(p.percent)}));
-  autoUpdater?.on('error', () => set({stage: 'error'}));
+  autoUpdater?.on('download-progress', p => set({percent: Math.max(0, Math.min(100, Math.floor(p.percent) || 0))}));
+  autoUpdater?.on('error', () => { installing = false; set({stage: 'error'}); });
   autoUpdater?.on('update-downloaded', () => {
     // BaseUpdater registers its quit listener immediately after this event.
     // Keep the listener registered if the user changes the preference later.
@@ -67,8 +68,10 @@ function registerUpdates({ app, ipcMain, currentWindow, busy, updater, enabled =
       set({installOnExit: true});
     } else if (action === 'retry' && ['error', 'current'].includes(state.stage)) {
       void check();
-    } else if (action === 'install' && state.stage === 'ready' && authorizedDownload && !busy()) {
-      autoUpdater.quitAndInstall(true, true);
+    } else if (action === 'install' && state.stage === 'ready' && authorizedDownload && !installing && !busy()) {
+      installing = true;
+      try { autoUpdater.quitAndInstall(true, true); }
+      catch { installing = false; set({stage: 'error'}); }
     }
     return state;
   });

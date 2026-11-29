@@ -46,6 +46,7 @@ const DEV_URL = 'http://127.0.0.1:5173';
 
 let scanProcess = null;
 let mainWindow = null;
+let reportExportInProgress = false;
 const cloudAuthMap = new Map();
 function getCloudAuth(provider) {
   if (!['aws', 'azure', 'gcp'].includes(provider)) throw new Error('Unsupported cloud provider');
@@ -388,9 +389,14 @@ ipcMain.handle('report:save', async (event, data, format) => {
  */
 ipcMain.handle('report:export', async (event, reportData, format) => {
   const FORMAT_EXTS = { json: 'json', html: 'html', txt: 'txt', pdf: 'pdf' };
-  const ext = FORMAT_EXTS[format] || 'json';
+  if (!mainWindow || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('Unknown export caller');
+  if (!Object.hasOwn(FORMAT_EXTS, format)) return {saved: false, error: 'Unsupported report format'};
+  if (reportExportInProgress) return {saved: false, error: 'A report export is already in progress'};
+  const ext = FORMAT_EXTS[format];
   const formatLabel = format.toUpperCase();
-
+  reportExportInProgress = true;
+  try {
   const { filePath, canceled } = await dialog.showSaveDialog(mainWindow, {
     title: `Save Scan Report as ${formatLabel}`,
     defaultPath: `sentryphi-report.${ext}`,
@@ -410,6 +416,7 @@ ipcMain.handle('report:export', async (event, reportData, format) => {
   } catch (error) {
     return { saved: false, error: error.message };
   }
+  } finally { reportExportInProgress = false; }
 });
 
 /** shell:openPath — open a file with the default OS application */
@@ -626,7 +633,7 @@ ipcMain.handle('system:health-check', async () => {
 app.whenReady().then(() => {
   require('./updates.cjs').registerUpdates({ app, ipcMain, currentWindow: () => mainWindow,
     enabled: Boolean(app.isPackaged && (['win32', 'darwin'].includes(process.platform) || process.env.APPIMAGE)),
-    busy: () => Boolean(scanProcess) });
+    busy: () => Boolean(scanProcess || reportExportInProgress || backendCommands.pending) });
   createWindow();
 
   // On macOS, re-create window when dock icon is clicked

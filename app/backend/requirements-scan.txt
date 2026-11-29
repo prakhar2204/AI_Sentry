@@ -1,3 +1,5 @@
 # Verified scanner environment: Python 3.12, Windows.
 garak==0.17.1
+pyrit==1.1.0
 httpx==0.28.1
+reportlab==5.1.2

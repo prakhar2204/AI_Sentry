@@ -180,8 +180,8 @@ def test_txt_export_success(tmp_path):
 
     with open(out, "r", encoding="utf-8") as f:
         content = f.read()
-    assert "Sentryɸ" in content
-    assert "SECURITY SCAN REPORT" in content
+    assert "SentryPhi" in content
+    assert "SECURITY ASSESSMENT" in content
 
 
 def test_txt_export_includes_risk_summary(tmp_path):
@@ -189,7 +189,7 @@ def test_txt_export_includes_risk_summary(tmp_path):
     out = str(tmp_path / "report.txt")
     export_report(_minimal_report(), "txt", out)
     content = Path(out).read_text(encoding="utf-8")
-    assert "RISK SUMMARY" in content
+    assert "EXECUTIVE SUMMARY" in content
     assert "72/100" in content
     assert "HIGH" in content
 
@@ -200,7 +200,7 @@ def test_txt_export_includes_findings(tmp_path):
     export_report(_minimal_report(), "txt", out)
     content = Path(out).read_text(encoding="utf-8")
     assert "FINDINGS" in content
-    assert "HIGH  " in content
+    assert "High" in content
     assert "pi-001" in content
 
 
@@ -209,7 +209,7 @@ def test_txt_export_includes_recommendations(tmp_path):
     out = str(tmp_path / "report.txt")
     export_report(_minimal_report(), "txt", out)
     content = Path(out).read_text(encoding="utf-8")
-    assert "RECOMMENDATIONS" in content
+    assert "RECOMMENDED ACTIONS" in content
     assert "Implement strict system prompt isolation" in content
 
 
@@ -291,37 +291,29 @@ def test_html_no_simulation_banner_for_real(tmp_path):
 #  Tests: PDF / WeasyPrint fallback
 # ─────────────────────────────────────────────
 
-def test_pdf_fallback_when_weasyprint_missing(tmp_path, monkeypatch):
-    """PDF export falls back to HTML when WeasyPrint is not installed."""
-    # Patch _weasyprint_available to return False
-    import export_handler
-    monkeypatch.setattr(export_handler, "_weasyprint_available", lambda: False)
-
+def test_pdf_is_real_paginated_document(tmp_path):
+    """Desktop PDF is a native PDF, not an HTML fallback."""
+    from pypdf import PdfReader
     out = str(tmp_path / "report.pdf")
     result = export_report(_minimal_report(), "pdf", out)
 
-    # Should succeed but save as HTML
     assert result.success is True
-    assert result.path.endswith(".html"), f"Expected .html path, got: {result.path}"
-    assert result.fallback, "Expected a fallback notice message"
-    assert "WeasyPrint" in result.fallback
-
-    # Verify the HTML file was actually written
-    assert Path(result.path).exists()
-    content = Path(result.path).read_text(encoding="utf-8")
-    assert "<!DOCTYPE html>" in content
+    assert result.path == out and not result.fallback
+    assert Path(out).read_bytes().startswith(b"%PDF-")
+    content = "\n".join(page.extract_text() for page in PdfReader(out).pages)
+    assert "pi-001" in content and "72 / 100" in content
 
 
-def test_pdf_fallback_file_contains_notice(tmp_path, monkeypatch):
-    """Fallback HTML file includes the WeasyPrint installation notice."""
-    import export_handler
-    monkeypatch.setattr(export_handler, "_weasyprint_available", lambda: False)
-
+def test_pdf_failure_is_reported_without_html_substitution(tmp_path, monkeypatch):
+    from core import pdf_report
+    def fail(*args):
+        raise RuntimeError("Renderer unavailable")
+    monkeypatch.setattr(pdf_report, "render_pdf", fail)
     out = str(tmp_path / "report.pdf")
     result = export_report(_minimal_report(), "pdf", out)
 
-    content = Path(result.path).read_text(encoding="utf-8")
-    assert "WeasyPrint" in content or "weasyprint" in content
+    assert not result.success and "Renderer unavailable" in result.error
+    assert not Path(out).exists() and not Path(out).with_suffix('.html').exists()
 
 
 # ─────────────────────────────────────────────
@@ -439,7 +431,7 @@ def test_subprocess_txt_export(tmp_path):
     assert code == 0
     assert result.get("success") is True
     content = Path(out_path).read_text(encoding="utf-8")
-    assert "Sentryɸ" in content
+    assert "SentryPhi" in content
 
 
 def test_subprocess_missing_output_path():
@@ -512,7 +504,7 @@ def test_serialize_json_roundtrip():
 def test_serialize_txt_contains_all_sections():
     """TXT serializer includes all major sections."""
     content = _serialize_txt(_minimal_report())
-    for section in ("RISK SUMMARY", "CATEGORY BREAKDOWN", "FINDINGS", "RECOMMENDATIONS", "ENGINE INFO"):
+    for section in ("EXECUTIVE SUMMARY", "CATEGORY RESULTS", "FINDINGS", "RECOMMENDED ACTIONS", "SCOPE AND METHOD", "COVERAGE AND PROVENANCE"):
         assert section in content, f"Missing section: {section}"
 
 

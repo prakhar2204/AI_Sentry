@@ -11,13 +11,13 @@ beforeEach(() => {
   window.electronAPI = { cloudAuth: command, onCloudAuthProgress: vi.fn(() => () => {}), openExternal: vi.fn() } as any;
 });
 
-describe('official CLI cloud sign-in', () => {
+describe('current browser cloud sign-in', () => {
   it('does not automatically log in and requires identity/account/region confirmation', async () => {
     const confirmed = vi.fn();
     render(<CloudLoginPanel provider="aws" onConfirmed={confirmed} onBack={() => {}} />);
-    await screen.findByText('AWS CLI is ready');
-    expect(command.mock.calls.map(([c]) => c.action)).toEqual(['check_cli']);
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with AWS' }));
+    expect(screen.getByText(/no CLI installation needed/)).toBeInTheDocument();
+    expect(command).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with AWS (opens browser)' }));
     await screen.findByText(identity.identity);
     expect(screen.getByText(identity.account)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirm account and continue' })).toBeDisabled();
@@ -37,20 +37,21 @@ describe('official CLI cloud sign-in', () => {
       return Promise.resolve({ ok: true, result: ready });
     });
     render(<CloudLoginPanel provider="aws" onConfirmed={() => {}} onBack={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel sign-in' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS (opens browser)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in cancelled');
-    expect(screen.getByRole('button', { name: 'Sign in with AWS' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sign in with AWS (opens browser)' })).toBeEnabled();
   });
 
-  it('missing/old CLI gives guidance and cannot start login', async () => {
-    command.mockResolvedValue({ ok: true, result: { ...ready, available: false, code: 'CLI_OLD',
-      message: 'Upgrade to AWS CLI 2.32.0', install_url: 'https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html' } });
-    render(<CloudLoginPanel provider="aws" onConfirmed={() => {}} onBack={() => {}} />);
-    await screen.findByText('Upgrade to AWS CLI 2.32.0');
-    expect(screen.queryByRole('button', { name: 'Sign in with AWS' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Installation / upgrade instructions' }));
-    expect(window.electronAPI?.openExternal).toHaveBeenCalled();
+  it('shows browser authentication errors without allowing account confirmation', async () => {
+    const confirmed = vi.fn();
+    command.mockResolvedValue({ ok:false, message:'Sign-in window closed before authentication completed' });
+    render(<CloudLoginPanel provider="aws" onConfirmed={confirmed} onBack={() => {}} />);
+    fireEvent.click(screen.getByRole('button', {name:'Sign in with AWS (opens browser)'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in window closed');
+    expect(screen.queryByRole('button', {name:'Confirm account and continue'})).toBeNull();
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(command).toHaveBeenCalledWith({provider:'aws',action:'login',options:{region:'us-east-1'}});
   });
 
   it('does not continue when the identity expires during confirmation', async () => {
@@ -59,7 +60,7 @@ describe('official CLI cloud sign-in', () => {
       ? { ok: false, message: 'Session expired; sign in again' }
       : { ok: true, result: action === 'check_cli' ? ready : identity });
     render(<CloudLoginPanel provider="aws" onConfirmed={confirmed} onBack={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS (opens browser)' }));
     await screen.findByText(identity.identity);
     fireEvent.click(screen.getByLabelText('Use this account and region for deployment'));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm account and continue' }));
@@ -70,7 +71,7 @@ describe('official CLI cloud sign-in', () => {
   it('unmounting an active sign-in cancels it', async () => {
     command.mockImplementation(({ action }) => action === 'login' ? new Promise(() => {}) : Promise.resolve({ ok: true, result: ready }));
     const view = render(<CloudLoginPanel provider="aws" onConfirmed={() => {}} onBack={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS (opens browser)' }));
     view.unmount();
     expect(command).toHaveBeenLastCalledWith({ provider: 'aws', action: 'cancel', options: {} });
   });

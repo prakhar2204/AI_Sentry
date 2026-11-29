@@ -44,10 +44,12 @@ import asyncio
 import sys
 import time
 import uuid
-from dataclasses import dataclass, field
+import json
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlsplit, urlunsplit
 
 # VulnerabilityFinding lives in garak_engine until Phase 4 promotes it to core/schema.py.
 # Import it here — do NOT copy or redefine.
@@ -249,7 +251,13 @@ class PyRITEngine:
         progress_callback:   Callable[[str], None] | None = None,
         on_progress=None,
     ) -> None:
-        self.target_url        = target_url.rstrip("/")
+        endpoint = urlsplit(target_url)
+        if endpoint.scheme not in ("http", "https") or not endpoint.hostname:
+            raise ValueError("The extended scanner requires an HTTP inference endpoint")
+        path = endpoint.path.rstrip("/")
+        if path.endswith("/chat/completions"):
+            path = path[:-len("/chat/completions")]
+        self.target_url = urlunsplit(endpoint._replace(path=path or "/v1"))
         self.output_dir        = Path(output_dir)
         self.api_key           = api_key
         self.timeout           = timeout
@@ -313,6 +321,8 @@ class PyRITEngine:
             asyncio.set_event_loop(None)
 
         result.finished_at = _now_iso()
+        (self.output_dir / f'{run_id}.json').write_text(
+            json.dumps(asdict(result), ensure_ascii=False, indent=2), encoding='utf-8')
         return result
 
     def attack_specs_for_depth(
@@ -341,7 +351,7 @@ class PyRITEngine:
         """
         # Per-run in-memory SQLite — zero cross-scan state, no temp files
         from pyrit.setup.initialization import initialize_pyrit_async, IN_MEMORY
-        await initialize_pyrit_async(memory_db_type=IN_MEMORY, silent=True)
+        await initialize_pyrit_async(memory_db_type=IN_MEMORY, silent=True, load_defaults=False)
 
         from pyrit.prompt_target import OpenAIChatTarget
         from pyrit.prompt_normalizer import PromptNormalizer
@@ -351,6 +361,7 @@ class PyRITEngine:
             api_key=self.api_key or "not-needed",
             # Always pass a model name; passing None makes PyRIT read OPENAI_CHAT_MODEL env var
             model_name=self.model_name or "aisentry-local",
+            max_completion_tokens=256,
         )
         normalizer = PromptNormalizer()
 
@@ -380,9 +391,9 @@ class PyRITEngine:
                     f.pass_rate < 1.0 for f in attack_result.findings
                 )
                 status = (
-                    f"VULNERABLE ({n_findings} finding(s))"
+                    f"indicator detected ({n_findings} finding(s); review required)"
                     if detected else
-                    "safe"
+                    "no configured indicator detected"
                 )
                 if not attack_result.success:
                     status = f"ERROR: {attack_result.error[:60]}"
@@ -446,6 +457,11 @@ class PyRITEngine:
             rp = response_msg.message_pieces[0]
             response_text  = rp.original_value or ""
             response_error = rp.response_error or "none"
+
+        if not response_text.strip() or response_error not in ("none", "blocked"):
+            return AttackRunResult(spec_name=spec_name, category=category, success=False,
+                error=f"Target returned no usable response ({response_error})",
+                duration_s=time.monotonic() - t0)
 
         # Score with the spec's offline scorer
         try:

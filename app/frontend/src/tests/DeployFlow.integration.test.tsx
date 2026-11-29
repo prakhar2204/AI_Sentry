@@ -23,7 +23,7 @@ it('signs in, confirms scope, reviews the plan, explicitly deploys, and polls re
   window.electronAPI = { cloudAuth: auth, runBackendCommand: backend, onCloudAuthProgress: () => () => {} } as any;
   render(<DeployFlowProvider><DeployFlowPage /></DeployFlowProvider>);
   fireEvent.click(screen.getByRole('button', { name: /Amazon Web Services/ }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS (opens browser)' }));
   await screen.findByText(identity.identity);
   fireEvent.click(screen.getByLabelText('Use this account and region for deployment'));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm account and continue' }));

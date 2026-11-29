@@ -85,10 +85,30 @@ export interface Recommendation {
 }
 
 export interface ReportEngine {
+  /** May be "both" for a combined scan; retain the backend identifier. */
   name:         string;
   total_probes: number;
   duration_sec: number;
   error:        string | null;
+  status?:      string;
+  /** Mirrors ScanResult.engine_errors / engine_results from the backend. */
+  engine_errors?: Record<string, string>;
+  engine_results?: Record<string, {
+    engine_name?: string;
+    status: string;
+    error?: string | null;
+    total_probes: number;
+    duration_sec?: number;
+  }>;
+}
+
+/** Completed transport does not imply that every scanner completed its work. */
+export function hasIncompleteCoverage(engine: ReportEngine): boolean {
+  const incomplete = (status: string) => /^(partial|failed|error|unavailable|skipped|cancelled)$/i.test(status);
+  return !!engine.error || incomplete(engine.status ?? "") ||
+    Object.keys(engine.engine_errors ?? {}).length > 0 ||
+    Object.values(engine.engine_results ?? {}).some((result) =>
+      incomplete(result.status) || !!result.error || result.total_probes === 0);
 }
 
 // ─────────────────────────────────────────────
@@ -101,6 +121,7 @@ export interface ReportEngine {
  */
 export interface ScanReport {
   report_version:  string;
+  app_version?: string;
   meta:            ReportMeta;
   summary:         ReportSummary;
   breakdown:       ReportBreakdown;

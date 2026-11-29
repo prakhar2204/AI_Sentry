@@ -32,6 +32,7 @@ import type {
   ScanProgressEvent,
   ScanActivityEntry,
   CategoryState,
+  ScanEngine,
 } from "../services/scanTypes";
 import { ACTIVE_STAGES } from "../services/scanTypes";
 
@@ -55,12 +56,13 @@ export type ScanStrategy = "manifest" | "manual" | "full";
 
 /**
  * W1.1: Engine selection.
- * auto   = run garak + pyrit in parallel, merge results
+ * auto   = garak only
+ * both   = garak + pyrit, merge results
  * garak  = garak only
  * pyrit  = pyrit only
  * mock   = deterministic mock (always available)
  */
-export type ScanEngine = "auto" | "garak" | "pyrit" | "mock";
+export type { ScanEngine } from "../services/scanTypes";
 
 export interface ScanProgress {
   current_probe: number;
@@ -71,6 +73,8 @@ export interface ScanProgress {
 
 /** Extended scan execution state (Phase 6d) */
 export interface ScanExecutionState {
+  engine?: ScanProgressEvent["engine"];
+  per_engine?: ScanProgressEvent["per_engine"];
   /** Current lifecycle stage from scanTypes.ts */
   lifecycle_stage: ScanLifecycleStage;
   /** Probes completed so far */
@@ -274,6 +278,8 @@ function scanReducer(state: ScanState, action: ScanAction): ScanState {
           probes_total: evt.probes_total,
           elapsed_sec: evt.elapsed_sec,
           activity_label: evt.activity_label,
+          engine: evt.engine,
+          per_engine: evt.per_engine,
           active_category: evt.active_category,
           categories: evt.categories,
           preliminary_findings: evt.preliminary_findings,

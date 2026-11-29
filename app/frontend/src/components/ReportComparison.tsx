@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { compareEvidence } from '../services/compareEvidence';
+import { scanTypeLabel, scanDisplayText } from '../services/scanPresentation';
 import type { ScanReport } from '../services/reportTypes';
 
 export function ReportComparison({report}: {report: ScanReport}) {
@@ -23,10 +24,10 @@ export function ReportComparison({report}: {report: ScanReport}) {
   return <details className="results-page__section"><summary>Compare evidence from another engine</summary>
     <p>Choose the other engine’s exported SentryPhi JSON report for this model and scan scope.</p>
     <input aria-label="Second engine report" type="file" accept=".json" onChange={e => void compare(e.target.files?.[0])}/>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{scanDisplayText(error)}</p>}
     {combined && <><p>{combined.identity_basis}. Categories are ordered by highest observed severity. Each finding retains its original confidence.</p>
       {combined.categories.map(row => <details key={row.category}><summary>{row.category} · {row.severity} · {row.enginesReporting}/2 engines reported findings</summary>
-        {row.sources.map(src => <p key={src.engine}>{src.engine}: {src.findings.length} findings</p>)}
+        {row.sources.map(src => <p key={src.engine}>{scanTypeLabel(src.engine)}: {src.findings.length} findings</p>)}
         <ul>{row.actions.map(action => <li key={action}>{action}</li>)}</ul></details>)}
       <button className="button button--secondary" onClick={save}>Save combined report</button></>}
   </details>;

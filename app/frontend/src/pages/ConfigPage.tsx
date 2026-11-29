@@ -18,7 +18,7 @@
  * Validation:
  *   - Manifest mode: manifest_file must exist in ScanContext
  *   - Manual mode: at least 1 category selected
- *   - Full scan: always valid
+ *   - All categories: always valid
  *   - Depth: always has a default (standard)
  */
 
@@ -56,9 +56,10 @@ const DEPTH_OPTIONS = [
   { value: "deep",     label: "Deep (2-6 hrs)" },
 ];
 
-// Engine is always "auto" — backend routes to the appropriate scan framework.
-// The engine names (Garak, PyRIT, mock) are internal implementation details
-// and are intentionally not exposed in the UI.
+const SCAN_TYPE_OPTIONS = [
+  { value: "auto", label: "Auto Scan" },
+  { value: "both", label: "Full Scan" },
+];
 
 // ─────────────────────────────────────────────
 //  Props
@@ -89,6 +90,7 @@ export function ConfigPage({ onContinue, onBack }: ConfigPageProps) {
     state.categories.length > 0 ? state.categories : []
   );
   const [depth, setDepth] = useState<ScanDepth>(state.scan_depth);
+  const [engine, setEngine] = useState<"auto" | "both">(state.engine === "both" ? "both" : "auto");
 
   const [categoryError, setCategoryError] = useState<string | null>(null);
 
@@ -102,7 +104,7 @@ export function ConfigPage({ onContinue, onBack }: ConfigPageProps) {
           : "Use uploaded manifest (no file provided)",
       },
       { value: "manual", label: "Select scan categories manually" },
-      { value: "full", label: "Full scan (all checks)" },
+      { value: "full", label: "All categories" },
     ];
     return options;
   }, [hasManifest, state.manifest_file]);
@@ -177,11 +179,11 @@ export function ConfigPage({ onContinue, onBack }: ConfigPageProps) {
     dispatch({ type: SCAN_ACTIONS.SET_SCAN_STRATEGY, payload: strategy });
     dispatch({ type: SCAN_ACTIONS.SET_CATEGORIES,    payload: finalCategories });
     dispatch({ type: SCAN_ACTIONS.SET_SCAN_DEPTH,    payload: strategy === "full" ? 'deep' : strategy === "manifest" ? state.manifest_config!.scan_depth : depth });
-    dispatch({ type: SCAN_ACTIONS.SET_ENGINE,         payload: "auto" });
+    dispatch({ type: SCAN_ACTIONS.SET_ENGINE,         payload: engine });
     dispatch({ type: SCAN_ACTIONS.START_CONFIRMING });
 
     onContinue();
-  }, [validate, strategy, categories, depth, dispatch, onContinue, state.manifest_config]);
+  }, [validate, strategy, categories, depth, engine, dispatch, onContinue, state.manifest_config]);
 
   // ── Mode display label ──
   const modeLabel = state.mode === "api" ? "API Endpoint" : "Local Model";
@@ -211,6 +213,20 @@ export function ConfigPage({ onContinue, onBack }: ConfigPageProps) {
               <dd className="config-page__summary-value">{modeLabel}</dd>
             </div>
           </dl>
+        </section>
+
+        <section className="config-page__section">
+          <RadioGroup
+            legend="Scan Type"
+            options={SCAN_TYPE_OPTIONS}
+            selected={engine}
+            onChange={(value) => setEngine(value as "auto" | "both")}
+            name="scan-type"
+          />
+          <p className="config-page__hint">
+            Auto Scan runs standard security checks. Full Scan adds a second set of checks
+            for the selected categories and may take longer.
+          </p>
         </section>
 
         {/* ── Scan Strategy ── */}
@@ -243,7 +259,7 @@ export function ConfigPage({ onContinue, onBack }: ConfigPageProps) {
           />
         </section>
 
-        {/* ── Full Scan Warning ── */}
+        {/* ── All categories warning ── */}
         {strategy === "full" && (
           <AlertBanner
             type="warning"
@@ -261,8 +277,6 @@ export function ConfigPage({ onContinue, onBack }: ConfigPageProps) {
             name="scan-depth"
           />
         </section>
-
-        {/* Engine is fixed to "auto" — backend selects the best available framework */}
 
         {/* ── Primary Action ── */}
         <div className="config-page__actions">

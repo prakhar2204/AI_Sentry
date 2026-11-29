@@ -236,7 +236,10 @@ class LocalModelServer:
         on_log: Optional[Callable[[str], None]] = None,
         context_size: int = 4096,
         n_threads: Optional[int] = None,
+        parallel_slots: int = 1,
     ) -> str:
+        if parallel_slots not in (1, 2):
+            raise ValueError("Local scans support one or two parallel slots")
         model_path_obj = pathlib.Path(model_path).resolve()
         if not model_path_obj.exists():
             raise FileNotFoundError(f"Model file not found: {model_path}")
@@ -254,11 +257,11 @@ class LocalModelServer:
             str(server_bin),
             "--model",    str(model_path_obj),
             "-ngl",       str(ngl),
-            "-c",         str(context_size),
+            "-c",         str(context_size * parallel_slots),
             "-t",         str(threads),
             "--host",     "127.0.0.1",
             "--port",     str(self._port),
-            "--parallel", "1",
+            "--parallel", str(parallel_slots),
         ]
 
         if on_log:
@@ -352,10 +355,12 @@ def start_local_model(
     model_path: str,
     on_log: Optional[Callable[[str], None]] = None,
     context_size: int = 4096,
+    parallel_slots: int = 1,
 ) -> str:
     """Start the local model server. Returns chat completions URL."""
     server = get_or_create_server()
-    return server.start(model_path, on_log=on_log, context_size=context_size)
+    return server.start(model_path, on_log=on_log, context_size=context_size,
+                        parallel_slots=parallel_slots)
 
 
 def stop_local_model() -> None:

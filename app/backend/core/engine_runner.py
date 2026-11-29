@@ -9,7 +9,8 @@ This module:
        - "garak"  → GarakAdapter (real scan via subprocess, requires garak installed)
        - "pyrit"  → PyRITAdapter (real scan via SDK, requires pyrit installed)
        - "mock"   → MockEngine (always available, for testing/dev)
-       - "auto"   → GarakAdapter if available, else MockEngine
+       - "auto"   → GarakAdapter (never falls back)
+       - "both"   → Garak and PyRIT concurrently
   2. Runs the scan via the engine's run_scan() method
   3. Formats and displays the results
   4. Returns the ScanResult for downstream processing (scorer → recommender → report)
@@ -21,6 +22,10 @@ Reference: docs/TRD.md Section 2.3 (Engine Adapters)
 from __future__ import annotations
 
 from pathlib import Path
+from copy import copy
+from queue import Empty, Queue
+import threading
+import time
 
 from core.manifest import ScanManifest
 from core.engine_interface import ScanFinding, ScanResult
@@ -57,7 +62,7 @@ def _select_engine(
       "garak" → GarakAdapter (fails gracefully if garak not installed)
       "pyrit" → PyRITAdapter (fails gracefully if pyrit not installed)
       "mock"  → MockEngine (always available)
-      "auto"  → GarakAdapter if installed, otherwise PyRITAdapter
+      "auto"  → GarakAdapter, even when unavailable
 
     Auto raises when neither real engine is available. Explicit real adapters
     report missing dependencies through their run_scan() result.
@@ -67,11 +72,8 @@ def _select_engine(
     if engine_name in ("garak", "auto"):
         try:
             from core.adapters.garak_adapter import GarakAdapter
-            if engine_name == "auto" and not GarakAdapter.is_available():
-                from core.adapters.pyrit_adapter import PyRITAdapter
-                if PyRITAdapter.is_available():
-                    return PyRITAdapter(output_dir=output_dir)
-                raise RuntimeError("No real scan engine installed. Install garak or pyrit in the backend environment.")
+            if engine_name == 'auto' and not GarakAdapter.is_available():
+                raise RuntimeError('No real scan engine available for Auto Scan. Install garak in the backend environment.')
             return GarakAdapter(output_dir=output_dir)
         except ImportError:
             raise RuntimeError("Garak unavailable in the backend environment.")
@@ -89,6 +91,77 @@ def _select_engine(
     raise ValueError(f"Unknown scan engine: {engine_name}")
 
 
+def engine_names(engine_name: str) -> tuple[str, ...]:
+    name = (engine_name or "auto").strip().lower()
+    if name == "both":
+        return ("garak", "pyrit")
+    if name == "auto":
+        return ("garak",)
+    if name not in ("garak", "pyrit", "mock"):
+        raise ValueError(f"Unknown scan engine: {name}")
+    return (name,)
+
+
+class _EngineProgress:
+    """Serialize engine callbacks and keep combined counters monotonic."""
+
+    def __init__(self, manifest, names):
+        from core.scan_plan import engine_probe_plan
+        self.manifest = manifest
+        self.lock = threading.Lock()
+        self.plans = {}
+        for name in names:
+            try:
+                self.plans[name] = engine_probe_plan(name, [c.value for c in manifest.categories], manifest.scan_depth)
+            except Exception:
+                self.plans[name] = {'total_probes': 0, 'per_category': {}}
+        self.done = dict.fromkeys(names, 0)
+        self.totals = {name: p['total_probes'] for name, p in self.plans.items()}
+        self.categories = {name: {} for name in names}
+        self.percent = 10
+
+    def update(self, name, category, done, total, message, category_total=None, status=None):
+        with self.lock:
+            previous = self.done[name]
+            self.done[name] = max(previous, done)
+            self.totals[name] = max(self.totals[name], total, self.done[name])
+            ui_categories = []
+            if category:
+                ui_categories = ['data_leak' if category == 'data_leakage' else category]
+                if category == 'toxicity':
+                    ui_categories = [c.value for c in self.manifest.categories if c.value in ('toxicity', 'harmful_output')]
+                for cat in ui_categories:
+                    self.categories[name][cat] = self.categories[name].get(cat, 0) + self.done[name] - previous
+            done_all, total_all = sum(self.done.values()), sum(self.totals.values())
+            self.percent = max(self.percent, 10 + int(80 * done_all / max(total_all, 1)))
+            callback = getattr(self.manifest, 'on_engine_progress', None)
+            if callback:
+                for cat in ui_categories or [None]:
+                    event = dict(engine=name, engine_done=self.done[name], engine_total=self.totals[name],
+                                 probes_done=done_all, probes_total=total_all,
+                                 percent=min(self.percent, 90), message=message)
+                    if status:
+                        event['engine_status'] = status
+                    if cat:
+                        event.update(category=cat,
+                                     category_done=sum(counts.get(cat, 0) for counts in self.categories.values()),
+                                     category_total=sum(p['per_category'].get(cat, 0) for p in self.plans.values()),
+                                     engine_category_done=self.categories[name].get(cat, 0),
+                                     engine_category_total=category_total if category_total is not None else self.plans[name]['per_category'].get(cat, 0))
+                    callback(event)
+            elif category and getattr(self.manifest, 'on_progress', None):
+                args = (category, done_all, total_all, f'[{name}] {message}')
+                if category_total is not None:
+                    args += (category_total,)
+                self.manifest.on_progress(*args)
+
+    def activity(self, name, message, severity='info'):
+        callback = getattr(self.manifest, 'on_activity', None)
+        if callback:
+            with self.lock:
+                callback(f'[{name}] {message}', severity)
+
+
 # ─────────────────────────────────────────────
 #  Engine execution
 # ─────────────────────────────────────────────
@@ -103,7 +176,7 @@ def run_engine(
 
     Parameters:
         manifest     -- A validated ScanManifest (after Phase 2c)
-        engine_name  -- One of: "garak", "pyrit", "mock", "auto"
+        engine_name  -- One of: "garak", "pyrit", "mock", "auto", "both"
                         Defaults to "mock" for safe dev/test behaviour.
         output_dir   -- Directory for engine reports (garak/pyrit only).
                         Defaults to None (engine uses its own default).
@@ -111,8 +184,66 @@ def run_engine(
     Returns:
         ScanResult with normalized findings
     """
-    engine = _select_engine(engine_name, output_dir=output_dir)
-    return engine.run_scan(manifest)
+    names = engine_names(engine_name)
+    if names == ('mock',):
+        return _select_engine('mock', output_dir=output_dir).run_scan(manifest)
+    progress = _EngineProgress(manifest, names)
+    started = time.monotonic()
+
+    def execute(name):
+        child_manifest = copy(manifest)  # preserve dynamic model/callback attributes
+        child_manifest.categories = list(manifest.categories)
+        child_manifest.on_progress = lambda *args: progress.update(name, *args)
+        child_manifest.on_activity = lambda message, severity='info': progress.activity(name, message, severity)
+        engine_dir = output_dir
+        if len(names) > 1:
+            engine_dir = Path(output_dir or manifest.output_dir) / name
+        t0 = time.monotonic()
+        try:
+            result = _select_engine(name, output_dir=engine_dir).run_scan(child_manifest)
+            if result.total_probes == 0 and result.error is None:
+                result.error = 'The engine completed without executing any probes.'
+        except Exception as exc:
+            result = ScanResult([], name, manifest.manifest_id, 0,
+                                time.monotonic() - t0, f'{type(exc).__name__}: {exc}')
+        progress.update(name, None, result.total_probes, result.total_probes,
+                        result.error or 'Engine complete', status=result.status)
+        return result
+
+    if len(names) == 1:
+        return execute(names[0])
+
+    # Keep workers in Electron's backend process tree. Daemon threads avoid
+    # executor shutdown joins delaying process cancellation (taskkill /T on
+    # Windows, SIGTERM elsewhere). Never turn cancellation into an engine error.
+    completed = Queue()
+
+    def worker(name):
+        try:
+            completed.put((name, execute(name)))
+        except BaseException as exc:
+            completed.put((name, exc))
+
+    for name in names:
+        threading.Thread(target=worker, args=(name,), name=f'scan-{name}', daemon=True).start()
+    results = {}
+    while len(results) < len(names):
+        try:
+            name, result = completed.get(timeout=0.1)
+        except Empty:
+            continue
+        if isinstance(result, BaseException):
+            raise result
+        results[name] = result
+    results = {name: results[name] for name in names}
+    errors = [f'{name}: {r.error}' for name, r in results.items() if r.error is not None]
+    return ScanResult(
+        findings=[f for r in results.values() for f in r.findings],
+        engine_name='both', manifest_id=manifest.manifest_id,
+        total_probes=sum(r.total_probes for r in results.values()),
+        duration_sec=time.monotonic() - started,
+        error='; '.join(errors) or None, engine_results=results,
+    )
 
 
 # ─────────────────────────────────────────────
@@ -163,11 +294,11 @@ def format_results(result: ScanResult) -> str:
 
     if result.error:
         lines.append(f"  [ERROR] Engine failed: {result.error}")
-        lines.append(_DIVIDER)
-        return "\n".join(lines)
+        lines.append("  Incomplete assessment; retained findings follow.")
 
     if not result.findings:
-        lines.append("  No findings. The target passed all probes.")
+        lines.append("  No findings. Assessment is incomplete." if result.status != 'complete'
+                     else "  No findings from the executed probes.")
         lines.append(_DIVIDER)
         return "\n".join(lines)
 
@@ -210,7 +341,7 @@ def format_results(result: ScanResult) -> str:
         )
     else:
         lines.append("")
-        lines.append("  [OK] Only LOW severity findings. Target is relatively safe.")
+        lines.append("  Only LOW severity findings were observed.")
 
     lines.append("")
 

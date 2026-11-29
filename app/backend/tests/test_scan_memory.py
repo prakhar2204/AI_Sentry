@@ -20,3 +20,7 @@ def test_only_loaded_weights_contribute_to_the_cpu_budget(tmp_path):
     assert profile["runtime_weights_gib"] == .004
     assert profile["kv_cache_gib"] == 4
     assert profile["recommended_vram_gib"] == 0
+    parallel = inspect_scan_model(str(tmp_path), concurrency=2)
+    assert parallel["kv_cache_gib"] == 2 * profile["kv_cache_gib"]
+    assert parallel["runtime_weights_gib"] == profile["runtime_weights_gib"]
+    assert parallel["required_ram_gib"] > profile["required_ram_gib"]

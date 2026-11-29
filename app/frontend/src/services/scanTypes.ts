@@ -117,6 +117,15 @@ export function isValidTransition(
 
 export type CategoryStatus = "queued" | "active" | "complete" | "failed" | "skipped";
 
+/** Backend contract: auto runs Garak; both runs Garak and PyRIT. */
+export type ScanEngine = "auto" | "both" | "garak" | "pyrit" | "mock";
+
+export interface EngineProgress {
+  probes_done: number;
+  probes_total: number;
+  status?: string;
+}
+
 export interface CategoryState {
   id: string;
   label: string;
@@ -138,6 +147,9 @@ export interface CategoryState {
  *   - Electron IPC transport
  */
 export interface ScanProgressEvent {
+  /** Optional backend diagnostics; top-level counters remain scan-wide totals. */
+  engine?: string;
+  per_engine?: Record<string, EngineProgress>;
   /** Lifecycle stage the scan is currently in */
   stage: ScanLifecycleStage;
 
@@ -197,7 +209,8 @@ export interface ScanExecutionConfig {
   total_probes: number;
   per_category_probes: Record<string, number>;
   /** W1.1: Which engine(s) to run. Passed to Python ipc_server. */
-  engine?: "auto" | "garak" | "pyrit" | "mock";
+  engine?: ScanEngine;
+  local_model_path?: string;
   /** Model name for the target (API endpoint model identifier) */
   model_name?: string;
   /** API key if required by the endpoint */

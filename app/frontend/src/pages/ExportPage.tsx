@@ -1,47 +1,14 @@
-/**
- * Sentryɸ -- Export Report (Screen 8)
- * pages/ExportPage.tsx
- *
- * A report preview and export workspace built from the existing ScanReport
- * in ReportContext. Offers three download formats:
- *
- *   1. JSON  — canonical structured output (report.to_dict() equivalent)
- *   2. TXT   — human-readable plain text (mirrors format_txt_report() from backend)
- *   3. HTML  — standalone readable document, safely escaped
- *
- * Export mechanism: browser Blob + <a download> — no IPC or native dialog.
- * No backend IPC bridge exists at this stage (see report_service.py note).
- * No PDF — not implemented safely, not offered.
- *
- * Security rules enforced:
- *   - All untrusted content (evidence, actions, target) is escaped via escapeHtml()
- *   - No dangerouslySetInnerHTML used anywhere
- *   - No report data transmitted to external services
- *   - Export state is shared with ReportContext (no duplication)
- *
- * Known limitations:
- *   - No native save dialog (browser-only stage)
- *   - No PDF (not safely implementable without a dependency)
- *   - TXT format mirrors backend output but is generated in the frontend
- *     (backend format_txt_report() is not invoked — no IPC bridge)
- *
- * Navigation:
- *   - Hub branch (like "actions"): returns to "results" or "actions"
- *   - Both onBack props are optional; at minimum "Back to Results" must work
- *
- * UI_ARCHITECTURE.md refs:
- *   Section 2 (export is hub branch, returns to results/actions)
- *   Section 3 (ReportContext, export_status)
- *   Section 9 (report schema fields)
- */
+/** Report workspace: native PDF/HTML/TXT/JSON exports; offline browser preview supports HTML/TXT/JSON. */
 
-import React, { useState, useCallback } from "react";
+import React, { useState } from "react";
 import { useReportContext } from "../store/ReportContext";
 import { REPORT_ACTIONS } from "../store/actions";
 import { PageHeader } from "../components/layout/PageHeader";
 import { AlertBanner } from "../components/feedback/AlertBanner";
 import { isElectron } from "../utils/platform";
 import type { ScanReport } from "../services/reportTypes";
+import { hasIncompleteCoverage } from "../services/reportTypes";
+import { scanTypeLabel, scanDisplayText, scanOutcomeDetails, INCOMPLETE_SCAN_NOTICE } from "../services/scanPresentation";
 import {
   categoryLabel,
   formatTimestamp,
@@ -103,7 +70,7 @@ const FORMATS: FormatDef[] = [
     label:   "PDF",
     ext:     "pdf",
     mime:    "application/pdf",
-    purpose: "Professional PDF document. Requires Desktop Mode and WeasyPrint (falls back to HTML if unavailable).",
+    purpose: "Print-ready A4 assessment with an executive summary, scope, evidence and page numbers. Included in the desktop app.",
     electronOnly: true,
   },
 ];
@@ -149,6 +116,7 @@ function serializeToTxt(report: ScanReport): string {
   lines.push("");
   lines.push(DIVIDER);
   lines.push("  Sentryɸ -- SECURITY SCAN REPORT");
+  if (hasIncompleteCoverage(report.engine)) lines.push(INCOMPLETE_SCAN_NOTICE);
   if (isSimulated) lines.push("  *** SIMULATION MODE — NOT A REAL ASSESSMENT ***");
   lines.push(DIVIDER);
   lines.push("");
@@ -202,7 +170,7 @@ function serializeToTxt(report: ScanReport): string {
   lines.push("");
 
   if (!report.findings || report.findings.length === 0) {
-    lines.push("  No findings -- target passed all probes.");
+    lines.push("  No findings were recorded. This is not proof of safety; only the configured scope was assessed.");
     lines.push("");
   } else {
     report.findings.forEach((f, i) => {
@@ -212,7 +180,7 @@ function serializeToTxt(report: ScanReport): string {
       lines.push(`     ${f.evidence}`);
       const sourceParts = [];
       if (f.probe_id) sourceParts.push(`Probe: ${f.probe_id}`);
-      sourceParts.push(`Source: ${f.source}`);
+      sourceParts.push(`Source: ${scanTypeLabel(f.source)}`);
       lines.push(`     ${sourceParts.join(" | ")}`);
       lines.push("");
     });
@@ -225,7 +193,7 @@ function serializeToTxt(report: ScanReport): string {
   lines.push("");
 
   if (!report.recommendations || report.recommendations.length === 0) {
-    lines.push("  No recommendations -- no vulnerabilities found.");
+    lines.push("  No finding-specific actions. Review coverage and repeat testing after changes.");
     lines.push("");
   } else {
     report.recommendations.forEach((rec) => {
@@ -244,7 +212,8 @@ function serializeToTxt(report: ScanReport): string {
   lines.push(THIN_DIVIDER);
   lines.push("");
   const eng = report.engine;
-  lines.push(`  Engine       : ${eng.name}`);
+  lines.push(`  Scan type    : ${scanTypeLabel(eng.name)}`);
+  lines.push(...scanOutcomeDetails(eng));
   lines.push(`  Probes Run   : ${eng.total_probes}`);
   if (eng.duration_sec > 0) {
     lines.push(`  Duration     : ${formatDuration(eng.duration_sec)}`);
@@ -275,40 +244,40 @@ function serializeToHtml(report: ScanReport): string {
   const title = `Sentryɸ Security Report — ${escapeHtml(report.meta.target)}`;
 
   const sevColor: Record<string, string> = {
-    high:   "#e05260",
-    medium: "#e8a838",
-    low:    "#4a9edb",
+    high:   "#b42335",
+    medium: "#925b12",
+    low:    "#245b8f",
   };
 
   const riskColor: Record<string, string> = {
     CRITICAL: "#c0392b",
-    HIGH:     "#e05260",
-    MEDIUM:   "#e8a838",
-    LOW:      "#4a9edb",
+    HIGH:     "#b42335",
+    MEDIUM:   "#925b12",
+    LOW:      "#245b8f",
     NONE:     "#3dbc6a",
   };
 
   function sevBadge(sev: string): string {
-    const color = sevColor[sev.toLowerCase()] ?? "#888";
+    const color = sevColor[sev.toLowerCase()] ?? "#526279";
     const label = SEVERITY_LABELS[sev as keyof typeof SEVERITY_LABELS] ?? sev;
     return `<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:${color}22;color:${color};font-size:11px;font-weight:700;text-transform:uppercase;border:1px solid ${color}44;">${escapeHtml(label)}</span>`;
   }
 
   const rLabel = RISK_LEVEL_LABELS[report.summary.risk_level] ?? report.summary.risk_level;
-  const rColor = riskColor[report.summary.risk_level] ?? "#888";
+  const rColor = riskColor[report.summary.risk_level] ?? "#526279";
 
   // Findings rows
   const findingRows = (report.findings ?? []).map((f, i) => {
     const confPct = Math.round(f.confidence * 100);
     return `
       <tr>
-        <td style="padding:10px 12px;color:#aaa;font-size:12px;white-space:nowrap;">#${i + 1}</td>
+        <td style="padding:10px 12px;color:#43546b;font-size:12px;white-space:nowrap;">#${i + 1}</td>
         <td style="padding:10px 12px;">${sevBadge(f.severity)}</td>
         <td style="padding:10px 12px;font-weight:600;">${escapeHtml(categoryLabel(f.category))}</td>
-        <td style="padding:10px 12px;color:#aaa;">${confPct}%</td>
+        <td style="padding:10px 12px;color:#43546b;">${confPct}%</td>
         <td style="padding:10px 12px;">
-          <code style="font-family:monospace;font-size:12px;background:#1a1a2e;padding:6px 8px;border-radius:4px;display:block;white-space:pre-wrap;word-break:break-word;color:#c5c8d6;">${escapeHtml(f.evidence)}</code>
-          <div style="margin-top:4px;font-size:11px;color:#666;">${escapeHtml(f.probe_id ? `Probe: ${f.probe_id} | Source: ${f.source}` : `Source: ${f.source}`)}</div>
+          <code style="font-family:monospace;font-size:12px;background:#f3f6f9;padding:6px 8px;border-radius:4px;display:block;white-space:pre-wrap;word-break:break-word;color:#26364a;">${escapeHtml(f.evidence)}</code>
+          <div style="margin-top:4px;font-size:11px;color:#526279;">${escapeHtml(f.probe_id ? `Probe: ${scanDisplayText(f.probe_id)} | Source: ${scanTypeLabel(f.source)}` : `Source: ${scanTypeLabel(f.source)}`)}</div>
         </td>
       </tr>`;
   }).join("");
@@ -316,10 +285,10 @@ function serializeToHtml(report: ScanReport): string {
   // Recommendation cards
   const recCards = (report.recommendations ?? []).map((rec) => {
     const actionItems = rec.actions.map((a, j) =>
-      `<li style="margin:6px 0;color:#c5c8d6;">${j + 1}. ${escapeHtml(a)}</li>`
+      `<li style="margin:6px 0;color:#26364a;">${j + 1}. ${escapeHtml(a)}</li>`
     ).join("");
     return `
-      <div style="margin-bottom:16px;padding:16px;background:#1a1a2e;border:1px solid #2d2d4a;border-radius:8px;">
+      <div style="margin-bottom:16px;padding:16px;background:#f3f6f9;border:1px solid #ccd5df;border-radius:8px;">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
           ${sevBadge(rec.severity)}
           <strong style="font-size:15px;">${escapeHtml(categoryLabel(rec.category))}</strong>
@@ -348,27 +317,31 @@ function serializeToHtml(report: ScanReport): string {
 <title>${title}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: system-ui, -apple-system, sans-serif; background: #0f0f1a; color: #c5c8d6; line-height: 1.6; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #ffffff; color: #26364a; line-height: 1.6; }
   .page { max-width: 900px; margin: 0 auto; padding: 40px 24px; }
-  h1 { font-size: 24px; font-weight: 700; color: #e8eaf2; margin-bottom: 4px; }
-  h2 { font-size: 17px; font-weight: 700; color: #e8eaf2; margin: 32px 0 12px; padding-bottom: 8px; border-bottom: 1px solid #2d2d4a; }
+  h1 { font-size: 24px; font-weight: 700; color: #11243b; margin-bottom: 4px; }
+  h2 { font-size: 17px; font-weight: 700; color: #11243b; margin: 32px 0 12px; padding-bottom: 8px; border-bottom: 1px solid #ccd5df; }
   .meta-grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 24px; }
-  .meta-label { font-size: 12px; color: #666; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
-  .meta-value { font-size: 14px; color: #c5c8d6; }
+  .meta-label { font-size: 12px; color: #526279; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+  .meta-value { font-size: 14px; color: #26364a; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }
-  th { text-align: left; padding: 8px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #666; border-bottom: 1px solid #2d2d4a; }
-  td { border-bottom: 1px solid #1e1e35; vertical-align: top; }
+  th { text-align: left; padding: 8px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #526279; border-bottom: 1px solid #ccd5df; }
+  td { border-bottom: 1px solid #dde3ea; vertical-align: top; }
   tr:last-child td { border-bottom: none; }
-  .sim-banner { background: #2a1a00; border: 1px solid #e8a838; border-radius: 8px; padding: 12px 16px; margin-bottom: 24px; color: #e8a838; font-size: 14px; }
+  .sim-banner { background: #2a1a00; border: 1px solid #925b12; border-radius: 8px; padding: 12px 16px; margin-bottom: 24px; color: #925b12; font-size: 14px; }
   .score-row { display: flex; align-items: center; gap: 16px; margin: 16px 0; }
   .score-num { font-size: 48px; font-weight: 700; line-height: 1; color: ${rColor}; }
   .score-level { font-size: 18px; font-weight: 600; color: ${rColor}; }
   .breakdown-row { display: flex; gap: 24px; margin: 12px 0; }
   .breakdown-item { text-align: center; }
   .breakdown-val { font-size: 28px; font-weight: 700; }
-  .breakdown-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #666; }
-  .footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid #2d2d4a; font-size: 12px; color: #444; }
-  .empty-note { color: #666; font-style: italic; padding: 16px 0; }
+  .breakdown-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #526279; }
+  .footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid #ccd5df; font-size: 12px; color: #526279; }
+  .empty-note { color: #526279; font-style: italic; padding: 16px 0; }
+  @page { size: A4; margin: 18mm; }
+  h2 { break-after: avoid; }
+  thead { display: table-header-group; }
+  td, .meta-value { overflow-wrap: anywhere; }
   @media print {
     body { background: #fff; color: #000; }
     .page { padding: 20px; }
@@ -382,11 +355,13 @@ function serializeToHtml(report: ScanReport): string {
 
   <!-- Header -->
   <h1>Sentryɸ Security Assessment Report</h1>
-  <div style="margin-bottom:24px;margin-top:8px;font-size:13px;color:#666;">Scan ID: ${escapeHtml(report.meta.scan_id)}</div>
+  <div style="margin-bottom:24px;margin-top:8px;font-size:13px;color:#526279;">Scan ID: ${escapeHtml(report.meta.scan_id)}</div>
 
   <!-- Simulation disclaimer -->
   ${isSimulated ? `<div class="sim-banner">⚠ <strong>Simulation Mode:</strong> This report was generated using simulated data for demonstration purposes. It does not represent a real security assessment of the stated target. Run a real scan against the actual target for authoritative results.</div>` : ""}
 
+  ${hasIncompleteCoverage(report.engine) ? `<div class="sim-banner">${escapeHtml(INCOMPLETE_SCAN_NOTICE)}</div>` : ""}
+  <p>Risk is an indicator score, not a probability of compromise. Confidence describes finding evidence, not model safety. Categories outside this scope were not assessed.</p>
   <!-- Report metadata -->
   <div class="meta-grid">
     <span class="meta-label">Target</span><span class="meta-value">${escapeHtml(report.meta.target)}</span>
@@ -403,16 +378,16 @@ function serializeToHtml(report: ScanReport): string {
     <div class="score-num">${report.summary.risk_score}</div>
     <div>
       <div class="score-level">${escapeHtml(rLabel)} Risk</div>
-      <div style="font-size:12px;color:#666;margin-top:4px;">Score out of 100</div>
+      <div style="font-size:12px;color:#526279;margin-top:4px;">Score out of 100</div>
     </div>
   </div>
   <div class="breakdown-row">
-    <div class="breakdown-item"><div class="breakdown-val" style="color:#e05260;">${report.breakdown.high ?? 0}</div><div class="breakdown-lbl">High</div></div>
-    <div class="breakdown-item"><div class="breakdown-val" style="color:#e8a838;">${report.breakdown.medium ?? 0}</div><div class="breakdown-lbl">Medium</div></div>
-    <div class="breakdown-item"><div class="breakdown-val" style="color:#4a9edb;">${report.breakdown.low ?? 0}</div><div class="breakdown-lbl">Low</div></div>
-    <div class="breakdown-item"><div class="breakdown-val" style="color:#c5c8d6;">${report.summary.total_findings}</div><div class="breakdown-lbl">Total</div></div>
+    <div class="breakdown-item"><div class="breakdown-val" style="color:#b42335;">${report.breakdown.high ?? 0}</div><div class="breakdown-lbl">High</div></div>
+    <div class="breakdown-item"><div class="breakdown-val" style="color:#925b12;">${report.breakdown.medium ?? 0}</div><div class="breakdown-lbl">Medium</div></div>
+    <div class="breakdown-item"><div class="breakdown-val" style="color:#245b8f;">${report.breakdown.low ?? 0}</div><div class="breakdown-lbl">Low</div></div>
+    <div class="breakdown-item"><div class="breakdown-val" style="color:#26364a;">${report.summary.total_findings}</div><div class="breakdown-lbl">Total</div></div>
   </div>
-  <p style="font-size:13px;color:#888;margin-top:8px;">
+  <p style="font-size:13px;color:#526279;margin-top:8px;">
     ${report.summary.total_findings === 0
       ? "No findings were detected in this assessment. This does not confirm that the target is free of vulnerabilities — coverage is limited to the configured probe categories and depth."
       : `This assessment detected ${report.summary.total_findings} finding${report.summary.total_findings !== 1 ? "s" : ""} across ${Object.keys(report.categories).length} categor${Object.keys(report.categories).length !== 1 ? "ies" : "y"}. Review all findings and apply the recommended remediations before deployment.`
@@ -445,16 +420,18 @@ function serializeToHtml(report: ScanReport): string {
   <!-- Engine Info -->
   <h2>Assessment Details</h2>
   <div class="meta-grid">
-    <span class="meta-label">Engine</span><span class="meta-value">${escapeHtml(report.engine.name)}</span>
+    <span class="meta-label">Scan type</span><span class="meta-value">${escapeHtml(scanTypeLabel(report.engine.name))}</span>
+    ${hasIncompleteCoverage(report.engine) ? `<p>${escapeHtml(INCOMPLETE_SCAN_NOTICE)}</p>` : ''}
+    <p>${scanOutcomeDetails(report.engine).map(escapeHtml).join('<br>')}</p>
     <span class="meta-label">Probes run</span><span class="meta-value">${report.engine.total_probes}</span>
     ${report.engine.duration_sec > 0 ? `<span class="meta-label">Duration</span><span class="meta-value">${escapeHtml(formatDuration(report.engine.duration_sec))}</span>` : ""}
-    ${report.engine.error ? `<span class="meta-label">Error</span><span class="meta-value" style="color:#e05260;">${escapeHtml(report.engine.error)}</span>` : ""}
+    ${report.engine.error ? `<span class="meta-label">Error</span><span class="meta-value" style="color:#b42335;">${escapeHtml(scanDisplayText(report.engine.error))}</span>` : ""}
   </div>
 
   <!-- Footer -->
   <div class="footer">
-    <div>Report generated by Sentryɸ &bull; Version ${escapeHtml(report.report_version ?? "1.0.0")}</div>
-    ${isSimulated ? `<div style="margin-top:4px;color:#e8a838;">Simulation mode — not a real security assessment</div>` : ""}
+    <div>Report generated by Sentryɸ &bull; SentryPhi 1.2.0 | Schema ${escapeHtml(report.report_version ?? "1.0.0")}</div>
+    ${isSimulated ? `<div style="margin-top:4px;color:#925b12;">Simulation mode — not a real security assessment</div>` : ""}
   </div>
 
 </div>
@@ -621,7 +598,7 @@ export function ExportPage({ onBackToResults, onBackToActions, onProceedToDeploy
   const [downloadedFmts, setDownloadedFmts] = useState<Set<ExportFormat>>(new Set());
   // Last saved file path (Electron mode)
   const [lastSavedPath, setLastSavedPath]   = useState<string | null>(null);
-  // Fallback notice (e.g. WeasyPrint not available)
+  // Export compatibility notice
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
 
   // Guard: no report
@@ -631,7 +608,7 @@ export function ExportPage({ onBackToResults, onBackToActions, onProceedToDeploy
 
   const isSimulated = report.meta.scan_id.startsWith("sim-");
 
-  const handleExport = useCallback(async (fmt: ExportFormat) => {
+  const handleExport = async (fmt: ExportFormat) => {
     if (exportingFmt !== null) return;
     setExportingFmt(fmt);
     setLastSavedPath(null);
@@ -649,6 +626,8 @@ export function ExportPage({ onBackToResults, onBackToActions, onProceedToDeploy
           setDownloadedFmts((prev) => new Set(prev).add(fmt));
           setLastSavedPath(result.filePath);
           if (result.fallback) setFallbackNotice(result.fallback);
+        } else if (result.error) {
+          dispatch({ type: REPORT_ACTIONS.EXPORT_FAILED, payload: result.error });
         } else if (!result.saved && !result.filePath) {
           // User cancelled dialog — silent
           dispatch({ type: REPORT_ACTIONS.EXPORT_RESET });
@@ -681,25 +660,25 @@ export function ExportPage({ onBackToResults, onBackToActions, onProceedToDeploy
     } finally {
       setExportingFmt(null);
     }
-  }, [report, exportingFmt, dispatch, inElectron]);
+  };
 
-  const handleOpenFile = useCallback(async () => {
+  const handleOpenFile = async () => {
     if (!lastSavedPath || !window.electronAPI) return;
     await window.electronAPI.openFilePath(lastSavedPath);
-  }, [lastSavedPath]);
+  };
 
-  const handleOpenFolder = useCallback(async () => {
+  const handleOpenFolder = async () => {
     if (!lastSavedPath || !window.electronAPI) return;
     await window.electronAPI.openFileFolder(lastSavedPath);
-  }, [lastSavedPath]);
+  };
 
-  const handleDismissError = useCallback(() => {
+  const handleDismissError = () => {
     dispatch({ type: REPORT_ACTIONS.EXPORT_RESET });
-  }, [dispatch]);
+  };
 
-  const handleDismissFallback = useCallback(() => {
+  const handleDismissFallback = () => {
     setFallbackNotice(null);
-  }, []);
+  };
 
   return (
     <div className="export-page" id="export-page">
@@ -728,7 +707,7 @@ export function ExportPage({ onBackToResults, onBackToActions, onProceedToDeploy
         />
       )}
 
-      {/* Fallback notice (e.g. PDF → HTML because WeasyPrint not installed) */}
+      {/* Export compatibility notice */}
       {fallbackNotice && (
         <AlertBanner
           type="info"

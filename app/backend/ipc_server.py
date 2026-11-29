@@ -291,7 +291,7 @@ def run_scan_pipeline(config: dict) -> None:
     if is_local_gguf:
         from core.model_profile import inspect_scan_model, capacity_check, artifact_digest
         try:
-            scanned_model_profile = inspect_scan_model(local_model_path)
+            scanned_model_profile = inspect_scan_model(local_model_path, concurrency=2 if config.get('engine') == 'both' else 1)
         except (OSError, ValueError) as error:
             raise RuntimeError(f'Could not load model: {error}') from error
         capacity = capacity_check(scanned_model_profile)
@@ -344,6 +344,7 @@ def run_scan_pipeline(config: dict) -> None:
             server_url = start_local_model(
                 model_path=str(gguf_path),
                 on_log=_on_model_log,
+                parallel_slots=2 if config.get('engine') == 'both' else 1,
             )
             _local_model_server = get_or_create_server()
             params["target"] = server_url
@@ -401,6 +402,11 @@ def run_scan_pipeline(config: dict) -> None:
         _emit_activity(message)
     manifest.on_progress = on_probe_progress
     manifest.on_activity = _emit_activity
+    def on_engine_progress(event):
+        _emit({**event, "type": "progress", "stage": "scanning",
+               "elapsed_ms": int((time.time() - t_start) * 1000)})
+        _emit_activity(event['message'])
+    manifest.on_engine_progress = on_engine_progress
 
     cat_names = ", ".join(c.value for c in manifest.categories)
     _emit_activity(f"Manifest created — ID: {manifest.manifest_id[:8]}... · categories: {cat_names}", "info")
@@ -430,8 +436,10 @@ def run_scan_pipeline(config: dict) -> None:
                 evidence   = f.evidence,
                 probe_id   = f.probe_id,
             )
-        if scan_result_real.error:
+        if scan_result_real.status == "failed":
             raise RuntimeError(scan_result_real.error)
+        if scan_result_real.error:
+            _emit_activity("Incomplete scan: " + scan_result_real.error, "warning")
         if scan_result_real.total_probes == 0:
             raise RuntimeError("The engine completed without executing any probes.")
 
@@ -455,7 +463,8 @@ def run_scan_pipeline(config: dict) -> None:
         manifest_id  = manifest.manifest_id,
         total_probes = len(findings) if engine_name == "mock" else scan_result_real.total_probes,
         duration_sec = time.time() - t_start,
-        error        = None,
+        error        = None if engine_name == 'mock' else scan_result_real.error,
+        engine_results = {} if engine_name == 'mock' else scan_result_real.engine_results,
     )
 
     risk_report = score_scan_result(scan_result)
@@ -469,8 +478,10 @@ def run_scan_pipeline(config: dict) -> None:
     try:
         from core.normalizer import normalize_findings
         tested_cats = [c.value if hasattr(c, "value") else str(c) for c in manifest.categories]
+        if scan_result.status != 'complete':
+            tested_cats = []  # Unknown coverage must not become a tested/pass badge.
         norm_result = normalize_findings(
-            findings_by_engine={scan_engine_name: findings},
+            findings_by_engine=scan_result.findings_by_engine,
             tested_categories=tested_cats,
         )
         if norm_result.duplicates_merged > 0:
@@ -480,8 +491,15 @@ def run_scan_pipeline(config: dict) -> None:
                 "info",
             )
         norm_dict = norm_result.to_dict()
+        from core.engine_interface import ScanFinding
+        scan_result.findings = [ScanFinding(category=r.category, severity=r.severity,
+            confidence=r.confidence, evidence='\n\n'.join(r.all_evidence),
+            source=','.join(r.engine_sources), probe_id=','.join(r.probe_ids))
+            for r in norm_result.records]
+        findings = scan_result.findings
+        risk_report = score_scan_result(scan_result)
     except Exception:  # noqa: BLE001
-        pass   # normalizer failure is non-fatal
+        _emit_activity("Evidence consolidation failed; report retains individual findings.", "warning")
 
     # ── 5. Generate recommendations ────────────────────────────────────────
     _emit_stage("recommendations", "Generating remediation recommendations...")
@@ -796,7 +814,7 @@ if __name__ == "__main__":
             "mock":  True,  # always available
             "garak": _engine_available("garak"),
             "pyrit": _engine_available("pyrit"),
-            "version": "1.0.0",
+            "version": "1.2.0",
         }
         print(json.dumps(result), flush=True)
         sys.exit(0)

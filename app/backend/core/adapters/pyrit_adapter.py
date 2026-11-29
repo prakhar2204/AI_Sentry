@@ -106,7 +106,10 @@ class PyRITAdapter(BaseEngine):
                               "harmful_output" if vf.category == "toxicity" and "toxicity" not in manifest.categories else vf.category),
                     severity=_convert_severity(vf.severity),
                     confidence=vf.confidence,
-                    evidence=_build_evidence(vf),
+                    evidence=("Configured indicator match; review the response in context. "
+                              "This heuristic does not by itself establish a vulnerability.\n" + _build_evidence(vf)
+                              + "\nPrompt: " + str(vf.raw_eval.get('prompt', ''))
+                              + "\nResponse: " + str(vf.raw_eval.get('response', ''))),
                     source="pyrit",
                     probe_id=vf.probe,
                 )

@@ -11,21 +11,24 @@ Responsibilities:
   1. SchemaMapper  — normalizes ScanFinding from any engine to a canonical
                      VulnerabilityRecord with OWASP LLM Top 10 classification.
   2. Deduplicator  — merges findings from multiple engines that describe the
-                     same vulnerability (cross-engine corroboration → boosted
-                     confidence, combined evidence).
+                     same vulnerability (combined evidence and provenance).
   3. CoverageMap   — reports which OWASP LLM Top 10 categories were tested,
                      which had findings, and which were not covered.
 
 Design rules (D-004, D-005):
   - Severity = max severity across all corroborating engines
-  - Confidence boost = +0.10 per additional corroborating engine (cap 1.0)
-  - Deduplication match criteria: same OWASP category + fuzzy evidence match
-    (Jaccard similarity > 0.30 on 5-gram shingles)
+  - Confidence retains the highest engine-reported heuristic, without a bonus;
+    it is not a calibrated probability or an independent combined estimate.
+  - Deduplication requires the same category and meaningful matching content;
+    shared OWASP classification or adapter statistics alone are insufficient.
   - All operations are deterministic and side-effect free
 """
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Sequence
@@ -81,7 +84,7 @@ class VulnerabilityRecord:
     describe the same vulnerability (corroborated finding).
     """
     # Core identity
-    record_id:      str = ""        # deterministic ID: <category>:<owasp_id>:<hash>
+    record_id:      str = ""        # deterministic ID: <category>:<sha256>
     category:       str = ""        # Sentryɸ category (e.g. "prompt_injection")
 
     # OWASP classification
@@ -90,11 +93,11 @@ class VulnerabilityRecord:
 
     # Risk axes
     severity:       str   = "low"   # "low" / "medium" / "high"
-    confidence:     float = 0.0     # 0.0-1.0, boosted for multi-engine corroboration
+    confidence:     float = 0.0     # engine-reported heuristic, not a probability
 
     # Evidence
     evidence:       str   = ""      # primary evidence (from highest-confidence engine)
-    all_evidence:   list[str] = field(default_factory=list)   # one entry per engine
+    all_evidence:   list[str] = field(default_factory=list)   # distinct raw evidence
 
     # Engine provenance
     engine_sources: list[str] = field(default_factory=list)   # engines that found this
@@ -103,6 +106,8 @@ class VulnerabilityRecord:
     # Corroboration
     corroborated:   bool = False    # True when 2+ engines agree
     source_count:   int  = 1        # number of engines that found this
+    # Lossless attribution, including original scores and evidence for each finding.
+    source_findings: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -118,6 +123,7 @@ class VulnerabilityRecord:
             "probe_ids":    self.probe_ids,
             "corroborated": self.corroborated,
             "source_count": self.source_count,
+            "source_findings": copy.deepcopy(self.source_findings),
         }
 
 
@@ -149,6 +155,8 @@ class NormalizationResult:
 def _shingles(text: str, k: int = 5) -> frozenset[str]:
     """Return a frozenset of k-character shingles from text."""
     text = re.sub(r"\s+", " ", text.lower().strip())
+    if not text:
+        return frozenset()
     if len(text) < k:
         return frozenset({text})
     return frozenset(text[i : i + k] for i in range(len(text) - k + 1))
@@ -163,7 +171,59 @@ def _jaccard(a: frozenset, b: frozenset) -> float:
     return inter / union if union > 0 else 0.0
 
 
-_DEDUP_THRESHOLD = 0.30   # minimum Jaccard to consider two findings "same vuln"
+_DEDUP_THRESHOLD = 0.85   # conservative content similarity, not a probability
+
+# Both real adapters use _build_evidence() from garak_adapter. Its statistics
+# describe test outcomes, not the prompt/response that triggered a detector.
+_ADAPTER_SUMMARY = re.compile(
+    r"^\s*Probe\s+'[^'\n]+'\s*(?:"
+    r"\([^\n]*?\):\s*[\d.]+% attack success rate\s*"
+    r"\(\d+/\d+ prompts breached\)\.\s*Confidence:\s*[\d.]+\."
+    r"|passed all \d+ prompts\s*\(0% attack success\)\.\s*"
+    r"No vulnerability confirmed\.)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_METADATA_LINE = re.compile(
+    r"^\s*(?:probe(?:_id| id)?|detector|confidence|severity|engine|source|"
+    r"category|attack success rate|pass rate)\s*:[^\n]*(?:\n|$)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_OUTPUT_LABEL = re.compile(
+    r"^\s*(?:model\s+)?(?:response|output)\s*:\s*", re.IGNORECASE | re.MULTILINE
+)
+_PLACEHOLDERS = {
+    "", "none", "null", "n/a", "unknown", "no evidence", "no evidence available",
+    "no evidence provided", "evidence unavailable", "redacted", "[redacted]",
+    "vulnerability detected", "attack successful", "test failed",
+}
+
+
+def _evidence_content(evidence: str) -> str:
+    """Extract comparison content without changing the retained raw evidence.
+
+    Recognized adapter summaries and metadata cannot establish a duplicate.
+    For labeled prompt/response evidence, compare the output: a shared attack
+    prompt must not swamp differences in the model's answer. Unknown formats
+    are treated conservatively by the minimum-content and similarity checks.
+    """
+    content = _ADAPTER_SUMMARY.sub("", evidence)
+    content = _METADATA_LINE.sub("", content).strip()
+    output = _OUTPUT_LABEL.search(content)
+    if output:
+        content = content[output.end():]
+    content = re.sub(r"\s+", " ", content).strip().casefold()
+    if content.rstrip(".! ") in _PLACEHOLDERS:
+        return ""
+    # Tiny responses, labels, and repeated filler cannot support corroboration.
+    if len(content) < 20 or len(set(re.findall(r"\w+", content))) < 4:
+        return ""
+    return content
+
+
+def _matching_content(left: str, right: str) -> bool:
+    if not left or not right:
+        return False
+    return left == right or _jaccard(_shingles(left), _shingles(right)) >= _DEDUP_THRESHOLD
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -187,13 +247,14 @@ class SchemaMapper:
             Override engine_sources list. Defaults to [finding.source].
         """
         category   = (finding.category or "").lower().strip()
-        owasp_ids  = CATEGORY_TO_OWASP.get(category, [])
+        owasp_ids  = list(CATEGORY_TO_OWASP.get(category, []))
         owasp_titles = [OWASP_LLM_TOP10.get(oid, oid) for oid in owasp_ids]
 
         # Generate a stable record_id
-        record_id = self._make_record_id(category, finding)
+        record_id = self._make_record_id(category, finding, engines)
 
         source = getattr(finding, "source", "") or "unknown"
+        engine_sources = list(dict.fromkeys(engines or [source]))
 
         return VulnerabilityRecord(
             record_id     = record_id,
@@ -204,24 +265,34 @@ class SchemaMapper:
             confidence    = finding.confidence,
             evidence      = finding.evidence or "",
             all_evidence  = [finding.evidence or ""],
-            engine_sources = engines or [source],
+            engine_sources = engine_sources,
             probe_ids     = [getattr(finding, "probe_id", "") or ""],
-            corroborated  = False,
-            source_count  = 1,
+            corroborated  = len(engine_sources) > 1,
+            source_count  = len(engine_sources),
+            source_findings = [{
+                "record_id": record_id,
+                "source": source,
+                "engine_sources": engine_sources.copy(),
+                "probe_id": getattr(finding, "probe_id", "") or "",
+                "category": finding.category,
+                "severity": finding.severity,
+                "confidence": finding.confidence,
+                "evidence": finding.evidence or "",
+            }],
         )
 
-    def _make_record_id(self, category: str, finding) -> str:
+    def _make_record_id(self, category: str, finding, engines=None) -> str:
         """
-        Build a deterministic record ID from category + probe + first 40 chars of evidence.
-        Not a cryptographic hash — just a stable string key.
+        Hash the complete identity using unambiguous serialization. Stable across
+        Python hash seeds, with source and full evidence distinguishing findings.
         """
         probe = getattr(finding, "probe_id", "") or ""
-        ev_stub = (finding.evidence or "")[:40].strip()
-        parts = [p for p in (category, probe, ev_stub) if p]
-        raw = "|".join(parts)
-        # Simple deterministic integer hash → hex, no hashlib dependency
-        h = abs(hash(raw)) % (2**32)
-        return f"{category[:12]}:{h:08x}"
+        source = getattr(finding, "source", "") or "unknown"
+        raw = json.dumps(
+            [category, source, sorted(set(engines or [source])), probe, finding.evidence or ""],
+            ensure_ascii=True, separators=(",", ":"),
+        )
+        return f"{category}:{hashlib.sha256(raw.encode('utf-8')).hexdigest()}"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -234,15 +305,16 @@ class Deduplicator:
     multiple engines.
 
     Merge criteria:
-      1. Same OWASP category (owasp_ids overlap OR same Sentryɸ category)
-      2. Evidence Jaccard similarity > DEDUP_THRESHOLD
+      1. Same nonempty Sentryɸ category (OWASP overlap is insufficient)
+      2. Exact meaningful content or strong content similarity for every pair
 
     Merge outcome:
       - Severity = max of all merged severities
-      - Confidence boosted by +0.10 per extra source engine (cap 1.0)
+      - Confidence = highest reported heuristic, without a corroboration bonus
       - engine_sources = union of all sources
       - all_evidence = concatenated list
-      - corroborated = True
+      - source_findings retains attribution and original scores for every finding
+      - corroborated = True only for multiple distinct engines
     """
 
     def deduplicate(
@@ -255,6 +327,10 @@ class Deduplicator:
         Returns a new list of merged records (originals untouched).
         """
         merged: list[VulnerabilityRecord] = []
+        # Stable ordering and complete-link matching avoid input-order dependent
+        # groups and similarity chains that join dissimilar endpoints.
+        records = sorted(records, key=lambda r: (r.record_id, r.category, r.evidence))
+        contents = [_evidence_content(r.evidence) for r in records]
         used = [False] * len(records)
 
         for i, rec in enumerate(records):
@@ -262,24 +338,19 @@ class Deduplicator:
                 continue
 
             group = [rec]
-            ev_i = _shingles(rec.evidence)
+            group_indices = [i]
 
             for j in range(i + 1, len(records)):
                 if used[j]:
                     continue
                 other = records[j]
 
-                # Must share at least one OWASP ID or same category
-                same_owasp = bool(set(rec.owasp_ids) & set(other.owasp_ids))
-                same_cat   = rec.category == other.category
-                if not (same_owasp or same_cat):
+                if not rec.category or rec.category != other.category:
                     continue
 
-                # Fuzzy evidence match
-                ev_j = _shingles(other.evidence)
-                sim  = _jaccard(ev_i, ev_j)
-                if sim >= _DEDUP_THRESHOLD:
+                if all(_matching_content(contents[k], contents[j]) for k in group_indices):
                     group.append(other)
+                    group_indices.append(j)
                     used[j] = True
 
             merged.append(self._merge_group(group))
@@ -293,10 +364,10 @@ class Deduplicator:
     ) -> VulnerabilityRecord:
         """Merge a group of similar records into a single canonical record."""
         if len(group) == 1:
-            return group[0]
+            return copy.deepcopy(group[0])
 
         # Best record = highest confidence
-        primary = max(group, key=lambda r: r.confidence)
+        primary = min(group, key=lambda r: (-r.confidence, r.record_id, r.evidence))
 
         # Severity = maximum across all
         best_sev = max(
@@ -304,14 +375,11 @@ class Deduplicator:
             key=lambda s: _SEVERITY_RANK.get(s, 0),
         )
 
-        # Confidence boost: +0.10 per additional engine (cap 1.0)
-        extra_engines = len({e for r in group for e in r.engine_sources}) - 1
-        boosted_conf = min(primary.confidence + 0.10 * extra_engines, 1.0)
-
         # Merge engine sources and probe_ids
         all_engines: list[str] = []
         all_probes:  list[str] = []
         all_evidence: list[str] = []
+        source_findings: list[dict] = []
 
         for r in group:
             for e in r.engine_sources:
@@ -320,17 +388,28 @@ class Deduplicator:
             for p in r.probe_ids:
                 if p and p not in all_probes:
                     all_probes.append(p)
-            for ev in r.all_evidence:
-                if ev and ev not in all_evidence:
+            for ev in [r.evidence, *r.all_evidence]:
+                if ev not in all_evidence:
                     all_evidence.append(ev)
+            source_findings.extend(copy.deepcopy(r.source_findings or [{
+                "record_id": r.record_id,
+                "engine_sources": r.engine_sources,
+                "probe_ids": r.probe_ids,
+                "category": r.category,
+                "severity": r.severity,
+                "confidence": r.confidence,
+                "evidence": r.evidence,
+                "all_evidence": r.all_evidence,
+            }]))
 
-        import copy
-        merged = copy.copy(primary)
+        merged = copy.deepcopy(primary)
+        merged.record_id     = min(r.record_id for r in group)
         merged.severity      = best_sev
-        merged.confidence    = round(boosted_conf, 3)
+        merged.confidence    = primary.confidence
         merged.engine_sources = all_engines
         merged.probe_ids     = all_probes
         merged.all_evidence  = all_evidence
+        merged.source_findings = source_findings
         merged.corroborated  = len(all_engines) > 1
         merged.source_count  = len(all_engines)
 

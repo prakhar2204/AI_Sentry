@@ -11,11 +11,56 @@
  *   - SVG elements present
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { RiskGauge } from "../components/common/RiskGauge";
 
 describe("RiskGauge", () => {
+  it.each([0, 25, 50, 75, 100])("uses an open, symmetric arc with a proportional stroke for %s", score => {
+    const { container } = render(<RiskGauge score={score} animated={false} />);
+    const track = container.querySelector('.risk-gauge__track')!;
+    const fill = container.querySelector('.risk-gauge__fill')!;
+    const values = track.getAttribute('d')!.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+    const [x1, y1, radius, , , largeArc, clockwise, x2, y2] = values;
+    expect(x1).toBeLessThan(80);
+    expect(x2).toBeGreaterThan(80);
+    expect(x1 + x2).toBeCloseTo(160);
+    expect(y1).toBeCloseTo(y2);
+    expect(y1).toBeGreaterThan(80);
+    expect(radius).toBe(70);
+    expect([largeArc, clockwise]).toEqual([1, 1]);
+    expect(fill).toHaveAttribute('d', track.getAttribute('d'));
+    expect(fill).toHaveStyle({ fill: 'none', opacity: score === 0 ? '0' : '1' });
+    expect(fill).toHaveAttribute('pathLength', '100');
+    expect(fill).toHaveAttribute('stroke-dashoffset', String(100 - score));
+    expect(container.querySelector('svg')).toHaveAttribute('viewBox', '0 0 160 160');
+  });
+
+  it('updates the score and stroke together when report values change', () => {
+    const { container, rerender } = render(<RiskGauge score={10} animated={false} />);
+    rerender(<RiskGauge score={90} riskLevel="HIGH" animated={false} />);
+    expect(screen.getByRole('img')).toHaveAccessibleName('Risk Score: 90 out of 100 — HIGH risk');
+    expect(container.querySelector('.risk-gauge__label')).toHaveTextContent('90');
+    expect(container.querySelector('.risk-gauge__fill')).toHaveAttribute('stroke-dashoffset', '10');
+  });
+
+  it.each([NaN, Infinity, -Infinity])('shows invalid scores as unavailable (%s)', score => {
+    const { container } = render(<RiskGauge score={score} animated={false} />);
+    expect(screen.getByRole('img')).toHaveAccessibleName('Risk Score: unavailable');
+    expect(container.querySelector('.risk-gauge__fill')).toHaveStyle({ opacity: '0' });
+    expect(container.innerHTML).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('respects reduced motion without hiding the score or delaying the arc', () => {
+    const spy = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList);
+    try {
+      const { container } = render(<RiskGauge score={62} animated />);
+      expect(container.querySelector('.risk-gauge__fill')).toHaveAttribute('stroke-dashoffset', '38');
+      expect(container.querySelector('.risk-gauge__fill')).toHaveStyle({ transition: 'none' });
+      expect(container.querySelector('.risk-gauge__label')).toHaveTextContent('62');
+    } finally { spy.mockRestore(); }
+  });
+
   it("preserves the backend classification instead of applying different UI thresholds", () => {
     render(<RiskGauge score={28} riskLevel="low" animated={false} />);
     expect(screen.getByRole('img')).toHaveAttribute('aria-label', expect.stringContaining('LOW'));

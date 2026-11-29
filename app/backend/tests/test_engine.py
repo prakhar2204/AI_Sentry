@@ -478,7 +478,8 @@ class TestFormatResults:
     def test_low_only_shows_safe(self):
         r = _make_result(findings=[_make_finding(severity="low", confidence=0.3)])
         out = format_results(r)
-        assert "safe" in out.lower() or "OK" in out
+        assert "Only LOW severity findings were observed" in out
+        assert "relatively safe" not in out.lower()
 
     def test_empty_findings_shows_no_findings(self):
         r = _make_result(findings=[])

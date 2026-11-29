@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name            = "sentryphi"
-version         = "0.1.0-dev"
+version         = "1.2.0"
 description     = "Sentryɸ — LLM Pre-Deployment Security Platform"
 readme          = "README.md"
 requires-python = ">=3.10"
@@ -33,7 +33,7 @@ engines = [
 ]
 
 reports = [
-    "weasyprint>=61.0,<62.0",   # D-019: PDF renderer (WeasyPrint)
+    "reportlab==5.1.2",   # Native paginated PDF documents, verified release build
 ]
 
 aws = [
