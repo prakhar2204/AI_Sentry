@@ -1,0 +1,82 @@
+SentryPhi v2.0.0 release verification
+Updated: 2 December 2026 — corrected provider setup build
+
+OUTCOME
+Windows x64 release artifacts were built locally. Official provider installers
+were executed and verified for all three clouds. Live Google Cloud sign-in was
+explicitly approved and passed. No GitHub publication, SentryPhi installer execution
+or billable resource creation was performed.
+
+VERIFICATION
+- Backend: 1,336 passed; 5 skipped. Full suite, including cloud transports/reports.
+- Frontend: 140 passed across 18 files. TypeScript/Vite production build passed.
+- Node: 34 passed across cloud setup, authentication, IPC and updater checks.
+- Real official installer downloads, publisher/signature checks and installation
+  passed for AWS 2.43.1, Azure 2.94.0 and Google Cloud 594.0.1.
+- All three real CLIs launched successfully from both the packaged Electron auth
+  adapter and frozen Python deployment transports, without restarting for PATH.
+- Live Google Cloud browser sign-in completed both consent steps. The actual
+  CloudLoginPanel displayed verified identity/project and the app regained focus.
+  Evidence records success flags only; its local screenshot is not for publication.
+- Frozen backend --check: version 2.0.0; Garak and PyRIT available.
+- Both real bundled SDKs completed a controlled loopback scan and combined report.
+  This exercises engine integration; it is not an assessment of model safety.
+- Frozen cloud modules verified all three provider contracts using mocked CLI
+  responses. A real local Windows command fixture exercised external-process
+  launch under PyInstaller's library isolation. No credentials were used.
+- Frozen exports: PDF, HTML, TXT and JSON passed. PDF has five pages, embedded
+  fonts and the required simulated-data disclosure for the test fixture.
+- Native bundled llama-server --version executed successfully.
+- ASAR: twelve application/frontend files matched source. Important frozen/raw
+  backend sources matched source. Development outputs/tests/caches were excluded.
+- Packaged ASAR loaded in a real Electron runtime. Renderer mounted and screenshot
+  was inspected. Trusted preload/main IPC verified, confirmed and signed out all
+  three mocked providers; verified login requested app focus three times.
+- Cloud UI fixture manually exercised AWS/Azure/GCP confirmation, cancellation,
+  retry, missing CLI and sign-out; screenshots inspected at multiple widths.
+- Installer ProductVersion and FileVersion are both 2.0.0.
+- Blockmap validation and installer hashes are recorded in the release manifest.
+- Actual installer downloaded through electron-updater from a local feed with
+  simulated current version 1.2.0. Hash/size, startup auto-download, busy install
+  guard and disabling automatic installation passed. Installer was not executed.
+
+ARTIFACTS
+app/frontend/release/Sentryphi-Setup-2.0.0.exe (size/checksum in VERIFICATION-2.0.0.json)
+app/frontend/release/Sentryphi-Setup-2.0.0.exe.blockmap
+app/frontend/release/latest.yml
+Upload all three to the same stable v2.0.0 GitHub release, without renaming.
+The installer is unsigned. Publishing steps are in PUBLISH-2.0.0.txt.
+
+EVIDENCE
+scan_artifacts/v2.0.0-setup-backend-tests.log
+scan_artifacts/v2.0.0-setup-backend-build.log
+scan_artifacts/v2.0.0-setup-electron-build.log
+scan_artifacts/v2.0.0-setup-frontend-tests.log
+scan_artifacts/v2.0.0-setup-node-tests.log
+scan_artifacts/cloud-tools-packaged-aws-azure-gcp.json
+scan_artifacts/cloud-tools-real-aws-azure-gcp.json
+scan_artifacts/live-gcp-login/status.json
+scan_artifacts/v2.0.0-package-verification.json
+scan_artifacts/v2.0.0-update-verification.json
+scan_artifacts/cloud-desktop-packaged/verification.json
+scan_artifacts/cloud-desktop-packaged/renderer.png
+scan_artifacts/both-bundle-verification.json
+scan_artifacts/v2.0.0-export-verification/
+scan_artifacts/cloud-aws-login.png
+scan_artifacts/cloud-azure-confirm.png
+scan_artifacts/cloud-gcp-confirm.png
+scan_artifacts/cloud-cli-missing.png
+
+LIMITS / REMAINING ACCEPTANCE
+Windows provider CLIs can now be installed from the app. Their software installation
+and real execution were verified. AWS/Azure live login remains untested; only Google
+Cloud login was authorized. Provisioning, quotas, container builds, inference and
+resource deletion still require live account-level acceptance for each provider.
+Follow CLOUD_SETUP_AND_ACCEPTANCE.txt for explicitly approved live validation.
+GitHub update delivery and installation/relaunch must be checked after publishing;
+the local feed test proves download/integrity, not public delivery or installation.
+Provider CLIs own isolated temporary credential caches. SentryPhi does not read
+tokens/credential files; normal sign-out/exit cleans the cache. A crash or locked
+files may leave it behind. Public deployment journals are retained separately.
+Legacy Azure/GCP SDK modes remain disabled; managed deployments use Azure ML and
+Vertex AI. Non-Windows remote-terminal login fallback is not implemented.

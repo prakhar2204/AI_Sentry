@@ -1,0 +1,86 @@
+Cloud repair verification — 30 November 2026
+
+IMPLEMENTED PHASES
+A. Official browser sign-in: AWS console/Identity Center, Azure and Google Cloud.
+   Removed custom OAuth and the AWS localhost access-key form. Bounded subprocesses,
+   cancellation, safe errors, Windows remote-terminal fallback and CLI guidance.
+B. Unified transport: shared isolated environment; public identity metadata only
+   across IPC; removed incomplete REST/token adapter; confirmed-scope revalidation
+   in Electron and independent provider validation in Python. Azure now verifies a
+   real ARM request, not only cached account metadata. GCP verifies selected project.
+C. Account UI: connection steps, CLI status/setup, scope choices, immutable reviewed
+   region, identity confirmation, Azure ML preparation and sign-out. Error recovery
+   supports re-authentication without silently creating a new deployment. Updater
+   busy state covers provider subprocesses and known active deployments.
+D. Local validation completed. Live account acceptance remains unexecuted.
+
+RESULTS
+- 22 Node authentication/main-process IPC tests passed.
+  Official subprocess construction, profile isolation, missing/old CLI, timeout,
+  cancellation, SSO input validation, remote terminal, safe errors, identity changes,
+  scope confirmation, untrusted-frame rejection and public-only deployment IPC.
+- 138 frontend tests passed across 18 files, including all three provider workflows,
+  configuration/price edits, explicit deployment confirmation, account selection,
+  missing CLI guidance and Azure extension preparation.
+- 173 backend cloud/deployment tests passed across six files, including 14 added
+  session-transport cases. Existing model packaging/digest checks, provider readiness,
+  ownership-gated removal and failed-build behavior remain covered.
+- Actual Windows .cmd fixture execution verifies both Electron and Python launcher
+  quoting, beyond mocked subprocess arguments. This caught and fixed Node's default
+  Windows argument re-quoting for Azure/Google CLI launchers. Fixtures only print
+  static JSON; no provider credentials or network requests are involved.
+- Production TypeScript/Vite build passed.
+- Real Electron + preload + main-process bridge verification passed, with official
+  subprocesses replaced by controlled fixtures. Each provider completed check/login/
+  scope confirmation/logout. All three verified logins requested window focus.
+  Evidence: scan_artifacts/cloud-desktop/verification.json (liveCloud=false).
+- Browser visual/interaction checks used the real CloudLoginPanel with explicitly
+  simulated accounts: AWS ready, Azure edited subscription confirmation, Google
+  cancellation/retry and account screen, and missing CLI with login disabled.
+  No horizontal overflow at 1280, 1024 or 600 pixel checked widths. Screenshots:
+  scan_artifacts/cloud-aws-login.png
+  scan_artifacts/cloud-azure-confirm.png
+  scan_artifacts/cloud-gcp-confirm.png
+  scan_artifacts/cloud-cli-missing.png
+  No application console errors on the final checked preview navigation.
+
+TEST MAINTENANCE
+Old authentication tests expected a removed CLI implementation while production
+contained custom OAuth. They now exercise the actual replacement module. Two old
+backend source checks incorrectly required a simulated scan bypass; those checks
+now assert production cannot inject a simulated report. No scan code was changed.
+
+LIMITATIONS / REMAINING ACCEPTANCE
+No official provider CLI was discoverable on this machine's current PATH. CLI
+installation, actual browser callback behavior under tenant policies, credentials,
+quota/billing, container builds, service readiness and authenticated inference have
+NOT been verified against real accounts. Tests never create billable resources.
+The UI fixture is a development-only Vite entry, not production authentication.
+The Electron verification mocks subprocesses, not real provider responses.
+
+Temporary provider caches necessarily contain provider-managed authentication
+material. App code does not read it. Normal cleanup is implemented, but crash/power
+loss/OS file locks can leave files. Browser sessions and public resource journals
+are separate. See CLOUD_SETUP_AND_ACCEPTANCE.txt for precise storage semantics.
+
+The existing deployment catalog and supported model formats remain unchanged.
+Reference prices are not live quotes. Legacy Azure/GCP SDK provisioning modes stay
+disabled; scanned-model managed deployments use Azure ML / Vertex AI. Non-Windows
+remote-terminal fallback is not implemented. Source changes require a fresh backend
+and Electron build before inclusion in a release; existing v1.2.0 artifacts are old.
+
+REPRODUCE
+cd app/frontend
+npm run test:cloud-auth
+npm test -- --reporter=dot
+npm run build
+From repository root:
+.venv/Scripts/python.exe -m pytest app/backend/tests/test_cloud_session_transport.py
+ app/backend/tests/test_managed_model_deploy.py app/backend/tests/test_aws_cli_deploy.py
+ app/backend/tests/test_deploy_execute_phase6j.py app/backend/tests/test_deploy_config_phase6h.py
+ app/backend/tests/test_cloud_compare_phase6i.py -q
+(Put the pytest arguments on one command line.)
+Clear ELECTRON_RUN_AS_NODE, then run the Electron binary with
+app/frontend/scripts/verify-cloud-desktop.cjs. This uses no real accounts.
+For visual fixture: npm run dev; open
+http://127.0.0.1:5173/scripts/cloud-preview.html

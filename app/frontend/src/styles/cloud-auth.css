@@ -1,0 +1,30 @@
+.cloud-connect { display: block; max-width: 880px; margin-inline: auto; }
+.cloud-connect .deploy-flow__panel-title { margin: 6px 0 0; }
+.cloud-connect .deploy-flow__actions { justify-content: flex-start; margin-top: 16px; }
+.cloud-connect__heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.cloud-connect__eyebrow { color: var(--text-secondary, #a7b5c8); font-size: 11px; letter-spacing: .12em; }
+.cloud-connect__badge { padding: 7px 12px; border: 1px solid #334965; border-radius: 20px; font-size: 12px; color: #b8cdf2; }
+.cloud-connect__badge--ready { color: #9ce8c3; border-color: #33705e; }
+.cloud-connect__steps { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0; margin: 28px 0; list-style: none; gap: 16px; }
+.cloud-connect__steps li { padding-top: 12px; border-top: 2px solid #28364a; color: #9baabd; font-size: 13px; }
+.cloud-connect__steps b { margin-right: 8px; font-variant-numeric: tabular-nums; }
+.cloud-connect__steps .is-current { border-color: #639fff; color: #dce9ff; }
+.cloud-connect__steps .is-done { border-color: #52bd96; color: #a4dec9; }
+.cloud-connect__status { padding: 14px 16px; background: #142238; border-left: 3px solid #639fff; border-radius: 4px; margin: 18px 0; color: #d5e3f6; line-height: 1.6; }
+.cloud-connect__tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-block: 12px; color: #b6c6db; font-size: 13px; }
+.cloud-connect .deploy-auth__field { margin-block: 16px; display: grid; gap: 8px; }
+.cloud-connect small { color: #a4b5ca; line-height: 1.6; }
+.cloud-connect__advanced { padding: 14px 0; border-top: 1px solid #293a50; margin-top: 20px; }
+.cloud-connect__advanced summary { cursor: pointer; color: #becce0; }
+.cloud-connect__advanced input:not([type=checkbox]), .cloud-connect__advanced select { padding: 10px 12px; border: 1px solid #3b4f68; background: #101b2a; color: #e2ebf7; border-radius: 6px; }
+.cloud-connect__identity { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; padding: 20px; background: #101c2c; border: 1px solid #293e57; border-radius: 10px; margin: 22px 0; }
+.cloud-connect__identity > div:first-child { grid-column: 1 / -1; }
+.cloud-connect__identity span { display: block; font-size: 12px; color: #a6b7cd; margin-bottom: 6px; }
+.cloud-connect__identity strong { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.cloud-connect__check { display: flex; gap: 10px; align-items: flex-start; margin-block: 20px; line-height: 1.6; color: #d4dfed; }
+.cloud-connect__check input { margin-top: 5px; accent-color: #639fff; }
+.cloud-connect__privacy { padding-top: 18px; margin-block: 24px 12px; border-top: 1px solid #293a50; color: #a4b5ca; font-size: 12px; line-height: 1.7; }
+.cloud-connect__privacy strong { color: #c5d2e4; }
+.cloud-connect button:focus-visible, .cloud-connect input:focus-visible, .cloud-connect select:focus-visible, .cloud-connect summary:focus-visible { outline: 2px solid #8ab8ff; outline-offset: 3px; }
+@media (max-width: 650px) { .cloud-connect__steps { gap: 8px; } .cloud-connect__steps b { display: block; margin-bottom: 6px; } .cloud-connect__identity { grid-template-columns: 1fr; } }
+.cloud-connect__tool-path { display: block; overflow-wrap: anywhere; margin: 0 0 16px; }

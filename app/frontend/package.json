@@ -1,7 +1,7 @@
 {
   "name": "sentryphi-frontend",
   "private": true,
-  "version": "1.2.0",
+  "version": "2.0.0",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
@@ -53,7 +53,8 @@
     },
     "files": [
       "dist/**/*",
-      "electron/**/*"
+      "electron/**/*",
+      "!electron/**/*.test.cjs"
     ],
     "extraResources": [
       {
@@ -67,10 +68,14 @@
         "from": "../backend",
         "to": "backend_src",
         "filter": [
-          "**/*.py",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!tests/**"
+          "ipc_server.py",
+          "export_handler.py",
+          "__init__.py",
+          "__main__.py",
+          "core/**/*.py",
+          "services/**/*.py",
+          "cli/**/*.py",
+          "!**/__pycache__/**"
         ]
       }
     ],

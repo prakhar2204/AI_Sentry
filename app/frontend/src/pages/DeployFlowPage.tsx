@@ -102,6 +102,14 @@ function AuthStep({ onEdit }: { onEdit?: () => void }) {
   const provider = state.provider!;
   async function afterLogin(credentials: Record<string, string>) {
     dispatch({ type: 'SET_CREDENTIALS', credentials });
+    if (state.deployResult) {
+      dispatch({ type: 'SET_LOADING', loading: true });
+      try {
+        const result = await getDeploymentStatus(provider, state.deployResult.deployment_id, credentials);
+        dispatch({ type: 'SET_DEPLOY_RESULT', result: { ...result, endpoint_url: result.endpoint_url || '' } });
+      } catch (error) { dispatch({ type: 'SET_ERROR', error: String(error) }); }
+      return;
+    }
     if ('deployment_mode' in state.config && state.config.deployment_mode === 'managed_model') {
       dispatch({ type: 'SET_LOADING', loading: true });
       try {
@@ -116,7 +124,7 @@ function AuthStep({ onEdit }: { onEdit?: () => void }) {
     <button className="deploy-flow__btn deploy-flow__btn--primary"
       onClick={() => afterLogin({})}>Prepare deployment</button>
   </div>;
-  return <CloudLoginPanel provider={provider}
+  return <CloudLoginPanel key={provider} provider={provider}
     initialRegion={"region" in state.config ? state.config.region : undefined}
     onBack={onEdit || (() => dispatch({ type: "SET_STEP", step: "provider_select" }))}
     onConfirmed={identity => {
@@ -448,6 +456,8 @@ function ErrorStep({ onEdit }: { onEdit?: () => void }) {
       <p className="deploy-error__message">{state.error}</p>
       {state.deployResult && <DeploymentRecovery />}
       <div className="deploy-flow__actions">
+        {state.provider !== 'private' && <button className="deploy-flow__btn deploy-flow__btn--primary"
+          onClick={() => dispatch({ type: 'SET_STEP', step: 'auth' })}>Sign in again to resume</button>}
         <button
           id="deploy-error-retry"
           className="deploy-flow__btn deploy-flow__btn--primary"

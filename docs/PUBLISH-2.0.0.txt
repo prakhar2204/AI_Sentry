@@ -1,0 +1,34 @@
+SentryPhi v2.0.0 — GitHub release publishing
+
+After the build and verification finish, upload these three files TOGETHER from
+app/frontend/release to the SAME GitHub release:
+  Sentryphi-Setup-2.0.0.exe
+  Sentryphi-Setup-2.0.0.exe.blockmap
+  latest.yml
+
+Do not rename these files or combine latest.yml with an older installer.
+Use the corrected 2 December build, not the earlier local v2.0.0 candidate.
+If you already installed that earlier candidate, run the corrected installer once:
+the updater does not offer a same-version replacement. Published v1.2.0 installs
+can update normally to the new v2.0.0 release.
+
+1. Commit the reviewed v2.0.0 source changes and push that commit to GitHub.
+2. Open https://github.com/prakhar2204/AI_Sentry/releases/new
+3. Select that commit, create tag v2.0.0 and title SentryPhi v2.0.0.
+4. Paste RELEASE-NOTES-2.0.0.txt into the description.
+5. Attach the EXE, its blockmap and latest.yml. The EXE is for users; the other two
+   files are read automatically by the updater.
+6. Publish as a normal stable release and mark it latest. A draft/prerelease will
+   not be delivered through the existing stable update channel.
+7. Open an installed v1.2.0 copy and verify it offers v2.0.0. With automatic updates
+   enabled it downloads on startup. With the toggle off, choose Download update.
+   Finish active work before choosing Restart and install.
+
+Local release testing downloads the actual installer through a loopback feed and
+checks its checksum from a simulated v1.2.0 application. It does not install it,
+change your installed application, or test GitHub delivery before publication.
+
+Missing Windows CLI tools can be installed from the app's connection screen; the
+provider installers are downloaded on demand and are not embedded in the app EXE.
+No billable resource was created as part of release preparation.
+See docs/CLOUD_SETUP_AND_ACCEPTANCE.txt for provider setup and live acceptance.

@@ -32,6 +32,7 @@ const readline = require('readline');
 const fs = require('fs');
 const { BackendCommands } = require('./backend-commands.cjs');
 const { AwsCloudAuth, AzureCloudAuth, GcpCloudAuth } = require('./cloud-auth.cjs');
+const { CloudInstaller } = require('./cloud-install.cjs');
 
 // ─────────────────────────────────────────────
 //  Environment
@@ -48,6 +49,19 @@ let scanProcess = null;
 let mainWindow = null;
 let reportExportInProgress = false;
 const cloudAuthMap = new Map();
+const activeDeployments = new Set();
+const cloudInstaller = new CloudInstaller({ onProgress: event => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('cloud-auth:progress', event);
+} });
+let cloudSessionRoot = null;
+function getCloudSessionRoot() {
+  if (!cloudSessionRoot) cloudSessionRoot = fs.mkdtempSync(path.join(require('os').tmpdir(), 'sentryphi-cloud-'));
+  return cloudSessionRoot;
+}
+function assertCloudSender(event) {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame)
+    throw new Error('Cloud commands require the application main window');
+}
 function getCloudAuth(provider) {
   if (!['aws', 'azure', 'gcp'].includes(provider)) throw new Error('Unsupported cloud provider');
   if (!cloudAuthMap.has(provider)) {
@@ -55,10 +69,9 @@ function getCloudAuth(provider) {
       onProgress: event => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('cloud-auth:progress', event);
       },
-      openExternal: url => shell.openExternal(url),
     };
     const AuthClass = provider === 'aws' ? AwsCloudAuth : provider === 'azure' ? AzureCloudAuth : GcpCloudAuth;
-    cloudAuthMap.set(provider, new AuthClass(options));
+    cloudAuthMap.set(provider, new AuthClass(getCloudSessionRoot(), options));
   }
   return cloudAuthMap.get(provider);
 }
@@ -70,8 +83,17 @@ function focusApplication() {
 }
 ipcMain.handle('cloud-auth:command', async (_event, config) => {
   try {
+    assertCloudSender(_event);
     const auth = getCloudAuth(config?.provider);
-    if (!['check_cli', 'login', 'whoami', 'select_scope', 'logout', 'cancel'].includes(config?.action))
+    if (config?.action === 'install_cli') {
+      if (activeDeployments.size || backendCommands.pending || [...cloudAuthMap.values()].some(a => a.active || a.scope || a.children.size))
+        throw new Error('Finish active cloud work and sign out before installing provider tools.');
+      await cloudInstaller.install(config.provider);
+      focusApplication();
+      return { ok: true, result: await auth.check_cli() };
+    }
+    if (cloudInstaller.active) throw new Error('Provider setup is running. Wait for it to finish.');
+    if (!['check_cli', 'login', 'whoami', 'list_scopes', 'select_scope', 'logout', 'cancel', 'prepare_deployment'].includes(config?.action))
       throw new Error('Unsupported authentication action');
     const result = await auth[config.action](config.options || {});
     if (config.action === 'login') focusApplication();
@@ -86,28 +108,33 @@ const backendCommands = new BackendCommands(() => {
   return { executable, args: bundled ? [] : ['-m', 'ipc_server'],
     options: { cwd: bundled ? path.dirname(executable) : getBackendPath(),
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1',
-        SENTRYPHI_DATA_DIR: app.getPath('userData'), SENTRYPHI_CLOUD_AUTH_ROOT: path.join(app.getPath('userData'), 'cloud') } } };
+        SENTRYPHI_DATA_DIR: app.getPath('userData'), SENTRYPHI_CLOUD_AUTH_ROOT: getCloudSessionRoot() } } };
 }, async url => {
   if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('Invalid authentication URL');
   await shell.openExternal(url);
 });
 
 ipcMain.handle('backend:command', async (_event, config) => {
+  assertCloudSender(_event);
   if (!config || !(String(config.command).startsWith('deploy:') || ['scan:estimate', 'model:inspect', 'model:download', 'model:download_status', 'model:download_cancel', 'cloud:recommend'].includes(config.command))) throw new Error('Unsupported backend command');
+  if (config.command === 'deploy:auth_url') throw new Error('Use official CLI sign-in through the app');
   if (config.command.startsWith('deploy:') && config.provider !== 'private') {
     const auth = getCloudAuth(config.provider);
     if (!auth.scope) throw new Error('Sign in and confirm your cloud account first');
-    // Pass credentials as env vars to the Python backend (no CLI needed)
-    const credentialsEnv = auth.getCredentialsEnv();
+    const region = config.payload?.plan?.region || config.payload?.config?.region || auth.scope.region;
+    const scope = await auth.require_confirmed_scope(region);
     config = { ...config, credentials: {
-      auth_mode: 'token',
-      account_id: auth.scope.account,
-      identity: auth.scope.identity,
-      region: auth.scope.region,
-      env: credentialsEnv,
+      auth_mode: 'cli', profile: scope.profile || '',
+      account_id: scope.account, identity: scope.identity,
+      region: scope.region, tenant: scope.tenant || '',
     } };
   }
-  return backendCommands.run(config);
+  const result = await backendCommands.run(config);
+  if (config.command.startsWith('deploy:') && result?.deployment_id) {
+    if (['running', 'pending'].includes(result.status)) activeDeployments.add(result.deployment_id);
+    else if (result.status) activeDeployments.delete(result.deployment_id);
+  }
+  return result;
 });
 
 // ─────────────────────────────────────────────
@@ -133,6 +160,12 @@ function createWindow() {
 
   // Remove native menu bar on Windows/Linux
   mainWindow.setMenu(null);
+  mainWindow.on('close', event => {
+    if (cloudInstaller.active) {
+      event.preventDefault();
+      dialog.showMessageBoxSync(mainWindow, { type: 'info', title: 'Provider setup is running', message: 'Keep SentryPhi open until provider setup finishes. Windows may be waiting for installation permission.' });
+    }
+  });
 
   if (isDev && process.env.SENTRYPHI_USE_BUILD !== '1') {
     // Load Vite dev server
@@ -633,7 +666,7 @@ ipcMain.handle('system:health-check', async () => {
 app.whenReady().then(() => {
   require('./updates.cjs').registerUpdates({ app, ipcMain, currentWindow: () => mainWindow,
     enabled: Boolean(app.isPackaged && (['win32', 'darwin'].includes(process.platform) || process.env.APPIMAGE)),
-    busy: () => Boolean(scanProcess || reportExportInProgress || backendCommands.pending) });
+    busy: () => Boolean(scanProcess || reportExportInProgress || cloudInstaller.active || backendCommands.pending || activeDeployments.size || [...cloudAuthMap.values()].some(auth => auth.active || auth.children.size)) });
   createWindow();
 
   // On macOS, re-create window when dock icon is clicked
@@ -652,8 +685,14 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('before-quit', () => {
-  for (const auth of cloudAuthMap.values()) auth.cancel();
+app.on('before-quit', event => {
+  if (cloudInstaller.active) { event.preventDefault(); return; }
   killScanProcess();
   backendCommands.stop();
+  for (const auth of cloudAuthMap.values()) {
+    try { auth.dispose(); } catch { /* OS locks can delay temporary-cache removal. Never log contents. */ }
+  }
+  if (cloudSessionRoot && path.dirname(cloudSessionRoot) === require('os').tmpdir() && path.basename(cloudSessionRoot).startsWith('sentryphi-cloud-')) {
+    try { fs.rmSync(cloudSessionRoot, { recursive: true, force: true, maxRetries: 3 }); } catch { /* retry by OS temp cleanup */ }
+  }
 });

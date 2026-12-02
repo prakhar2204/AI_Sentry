@@ -604,13 +604,13 @@ class TestRegressionScreens610:
         page = Path(__file__).parent.parent.parent / "frontend" / "src" / "pages" / "DeployConfigPage.tsx"
         assert page.exists(), "DeployConfigPage.tsx must not be removed"
 
-    def test_scan_bypass_still_present(self):
-        """DEV MODE scan bypass must still be present in ScanPage."""
+    def test_scan_results_cannot_be_simulated_for_deployment(self):
+        """Deployment must not be reached using a fabricated production scan."""
         scan_page = Path(__file__).parent.parent.parent / "frontend" / "src" / "pages" / "ScanPage.tsx"
         if scan_page.exists():
             content = scan_page.read_text(encoding="utf-8", errors="ignore")
-            assert "buildSimulatedReport" in content, (
-                "Dev bypass must still be present in ScanPage"
+            assert "buildSimulatedReport" not in content, (
+                "A production scan must not inject a simulated report"
             )
 
 

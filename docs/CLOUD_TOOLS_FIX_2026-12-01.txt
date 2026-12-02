@@ -1,0 +1,52 @@
+SentryPhi v2.0.0: missing provider tools correction
+
+CAUSE
+The first v2.0.0 candidate assumed that users had separately installed provider
+CLIs. All three were absent on the test PC. The UI only linked to instructions,
+while the process launcher relied on the inherited PATH. Consequently authentication
+could not start. That candidate was not a complete first-run setup experience.
+
+IMPLEMENTED
+- Install / repair tools action inside the existing cloud connection screen.
+- Fixed official installer URLs in trusted Electron code, with no renderer-controlled
+  executable/URL. AWS current-user MSI, Azure x64 MSI, Google current-user installer.
+- Windows Authenticode status and expected publisher verified before execution.
+- Download, signature verification, installation and readiness status in the UI.
+- Installation serialized; blocked during an authenticated cloud session/deployment.
+  Normal app close/update restart is blocked during setup so Windows Installer is
+  not interrupted. Permission denial, signature rejection, installer contention and
+  download/installation failures remain retryable and do not enable sign-in.
+- AWS/Google install per user; Azure requests Windows administrator permission.
+- Standard provider directories plus inherited/registered PATH are searched in both
+  Electron and Python. Relative/current-directory executable discovery is rejected.
+- The app immediately rechecks the actual version; an app restart is unnecessary.
+- Installed software persists. Login configuration remains in the separate temporary
+  provider cache and is cleaned on normal exit/sign-out as documented elsewhere.
+
+REAL VERIFICATION ON 1 DECEMBER 2026
+The same installer module used by the app installed all three official tools:
+AWS CLI 2.43.1, Azure CLI 2.94.0, Google Cloud SDK 594.0.1.
+Each passed real version checks in Electron's Node auth adapter and Python's
+deployment transports. No account was accessed by setup/version checks.
+
+The user explicitly approved Google Cloud login only. The real app/preload/auth
+handler and production CloudLoginPanel were exercised in a dedicated acceptance
+screen. Both official Google authentication steps completed. Identity/project
+verification succeeded and app foregrounding was recorded and visually inspected.
+No cloud deployment or billable resource creation was executed. AWS and Azure
+browser login remain untested against real accounts; their real CLI setup passed.
+
+LOCAL EVIDENCE (do not publish the live-account screenshot)
+scan_artifacts/cloud-tools-real-aws-azure-gcp.json
+scan_artifacts/live-gcp-login/status.json
+scan_artifacts/live-gcp-login/verified.png
+scan_artifacts/cloud-tools-install-required.png
+scan_artifacts/cloud-tools-install-ready.png
+scan_artifacts/v2.0.0-setup-node-tests.log
+scan_artifacts/v2.0.0-setup-frontend-tests.log
+scan_artifacts/v2.0.0-setup-backend-tests.log
+
+Official implementation references:
+https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
+https://learn.microsoft.com/en-us/cli/azure/install-azure-cli-windows
+https://docs.cloud.google.com/sdk/docs/downloads-interactive

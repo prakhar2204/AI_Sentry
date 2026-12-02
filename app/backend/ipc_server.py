@@ -814,7 +814,7 @@ if __name__ == "__main__":
             "mock":  True,  # always available
             "garak": _engine_available("garak"),
             "pyrit": _engine_available("pyrit"),
-            "version": "1.2.0",
+            "version": "2.0.0",
         }
         print(json.dumps(result), flush=True)
         sys.exit(0)

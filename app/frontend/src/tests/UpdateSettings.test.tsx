@@ -14,24 +14,24 @@ it('keeps Updates visible in browser preview', () => {
 });
 
 it.each([true, false])('installs automatically only on an untouched startup screen (%s)', async startup => {
-  const state: DesktopUpdate = {automatic: true, installOnExit: true, currentVersion: '1.2.0',
+  const state: DesktopUpdate = {automatic: true, installOnExit: true, currentVersion: '2.0.0',
     stage: 'ready', version: '1.3.0', percent: 100};
   const command = vi.fn(async () => state);
   window.electronAPI = {updateCommand: command, onUpdate: () => () => {}} as unknown as NonNullable<Window['electronAPI']>;
   render(<UpdateSettings startup={startup} />);
-  await screen.findByText('SentryPhi 1.2.0');
+  await screen.findByText('SentryPhi 2.0.0');
   if (startup) await waitFor(() => expect(command).toHaveBeenCalledWith('install'));
   else expect(command).not.toHaveBeenCalledWith('install');
 });
 
 it('does not restart after the user has begun working', async () => {
   let receive: (state: DesktopUpdate) => void = () => {};
-  const state: DesktopUpdate = {automatic:true, installOnExit:false, currentVersion:'1.2.0',
+  const state: DesktopUpdate = {automatic:true, installOnExit:false, currentVersion:'2.0.0',
     stage:'downloading', version:'1.3.0', percent:25};
   const command = vi.fn(async () => state);
   window.electronAPI = {updateCommand:command, onUpdate: (fn: typeof receive) => {receive = fn; return () => {};}} as unknown as NonNullable<Window['electronAPI']>;
   render(<UpdateSettings startup />);
-  await screen.findByText('SentryPhi 1.2.0');
+  await screen.findByText('SentryPhi 2.0.0');
   fireEvent.pointerDown(document.body);
   const {act} = await import('@testing-library/react');
   act(() => receive({...state, stage:'ready', installOnExit:true}));

@@ -33,7 +33,7 @@ def test_canonical_report_preserves_input_and_discloses_partial_coverage(tmp_pat
     assert reader.metadata.title == "SentryPhi | Security assessment"
     for i, page in enumerate(pages, 1):
         assert f"Page {i}" in page
-        assert "Report renderer 1.2.0" in page
+        assert "Report renderer 2.0.0" in page
         assert len(page.split()) > 20  # No blank trailing pages or chrome-only pages.
 
 

@@ -23,7 +23,7 @@ it.each(['aws', 'azure', 'gcp'] as const)('%s: model comparison â†’ edit costs â
   const names = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud' };
   const identity = { provider, account: provider === 'gcp' ? 'test-project' : '12345678-1234-1234-1234-123456789abc', identity: 'person@example.test', region: 'test-region' };
   const auth = vi.fn(async ({ action }) => ({ ok: true, result: action === 'check_cli'
-    ? { available: true, implemented: true, message: 'Official CLI ready' } : identity }));
+    ? { available: true, implemented: true, message: 'Official CLI ready' } : action === 'list_scopes' ? [] : identity }));
   const backend = vi.fn(async ({ command, payload, edits }) => {
     if (command === 'cloud:recommend') return { model: profile, offers: ['aws', 'azure', 'gcp'].map(p => ({
       provider: p, service: 'Managed model endpoint', model: profile, fits: true, reason: 'Model capacity estimate',
@@ -51,7 +51,7 @@ it.each(['aws', 'azure', 'gcp'] as const)('%s: model comparison â†’ edit costs â
   fireEvent.click(within(card).getByRole('button', { name: /Select .* and sign in/ }));
   fireEvent.click(await screen.findByRole('button', { name: /Sign in with/ }));
   await screen.findByText(identity.identity);
-  fireEvent.click(screen.getByLabelText('Use this account and region for deployment'));
+  fireEvent.click(screen.getByLabelText(/Use account .* for deployment/));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm account and continue' }));
   await screen.findByText('Deployment Plan');
   expect(backend.mock.calls.find(([c]) => c.command === 'deploy:generate_plan')?.[0].payload.config).toMatchObject({

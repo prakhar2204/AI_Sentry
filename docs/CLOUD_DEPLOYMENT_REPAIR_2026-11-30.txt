@@ -1,0 +1,68 @@
+SentryPhi cloud deployment repair — 30 November 2026
+
+Scope: desktop cloud authentication, model deployment transport, account selection,
+recovery and deployment UI. Scan engines and website are outside this change.
+
+AUDIT FINDINGS (before changes)
+1. Electron's AWS login served a local access-key form. Secret keys were passed in
+   GET query parameters. This was not official AWS browser authentication.
+2. Azure used a borrowed public application's client ID and custom device-code
+   polling. It selected the first subscription, called its display name an identity,
+   and did not refresh the access token. A successful web login could still fail
+   during subscription lookup, or leave polling running until its timeout.
+3. GCP reused gcloud's OAuth client in application-owned OAuth code. The generated
+   state was not checked on callback. It selected only the first project and kept
+   tokens in Electron. Cancelling the HTTP server did not settle the login promise.
+4. Electron sent raw credentials to Python. ManagedCli's token-mode verify() simply
+   trusted the scope. Its REST translation did not implement the complete provider
+   CLI contract (e.g. the GCP build did not upload the source context).
+5. Official-CLI deployment implementations already exist for AWS SageMaker, Azure
+   ML and GCP Vertex AI, including packaging, builds, health checks and removal.
+   The active route is ModelCloudPage -> DeployFlowPage -> ManagedModelEngine.
+   Legacy Azure/GCP SDK engines are disabled at IPC and are not the active route.
+6. Cloud auth tests still described an older CLI adapter and were inconsistent with
+   the production module. Existing UI tests alone did not validate provider auth.
+7. Account selection accepted renderer metadata instead of verifying the selected
+   subscription/project. No main-process identity recheck occurred before execute.
+8. Existing model fingerprint/digest checks, explicit provisioning confirmation,
+   ownership journals and readiness checks are useful and should be preserved.
+
+IMPLEMENTATION PHASES
+A. Replace custom credential pages/OAuth with official CLI browser authentication.
+   AWS >=2.32.0 console or Identity Center; Azure system browser, subscription
+   selector disabled; GCP official login and ADC. Bound time, cancellation, safe
+   failures, command isolation and foregrounding after identity verification.
+B. Share the same isolated session environment with deployment. Eliminate token
+   transport and the incomplete REST translator. Verify scope before provisioning
+   in Electron and independently in Python. Keep refresh under provider control.
+C. Improve account confirmation, setup guidance, scope choices, recovery and
+   error handling, retaining the scanned-model settings and explicit deploy action.
+D. Run mocked provider/IPC/driver tests, frontend build and browser visual checks.
+   Record exact results and limitations in a verification report.
+
+SESSION STORAGE CONTRACT
+Application code must not read, log or display credential files or tokens. Official
+CLIs necessarily create their own cache. Use a unique temporary session directory,
+shared with deployment, removed on sign-out/normal exit. This is not a promise of
+zero disk writes or secure erasure. An OS crash/forced termination may leave cache
+files. Browser provider cookies are owned by the browser. Public deployment journals
+(account IDs, resources, settings and status) remain for recovery, without tokens.
+
+RESEARCH / SUPPORTED FLOW
+https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html
+https://docs.aws.amazon.com/cli/latest/reference/login/
+https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-interactively
+https://docs.cloud.google.com/sdk/gcloud/reference/auth/login
+https://docs.cloud.google.com/sdk/gcloud/reference/auth/application-default/login
+https://docs.cloud.google.com/sdk/docs/configurations
+
+The official tools own the browser callback. Subprocess success followed by identity
+verification restores the app window; SentryPhi does not implement an OAuth server
+or register a custom redirect scheme. Browser closure is not a cancellation signal;
+the user can cancel in the app or use the bounded timeout.
+
+VERIFICATION BOUNDARY
+No live authentication, deployment, billable resource creation or account changes
+are authorized for this work. Local fixtures can prove orchestration and rejection
+paths, not real tenant policy, regional quota, billing, image builds or inference.
+Live acceptance remains a separate user-approved account/model/budget exercise.

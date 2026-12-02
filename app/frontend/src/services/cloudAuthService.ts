@@ -6,7 +6,9 @@ export interface CloudIdentity {
   user_id?: string;
   region: string;
   profile?: string;
+  tenant?: string;
 }
+export interface CloudScope { id: string; name: string; tenant?: string; }
 export interface CliStatus {
   provider: CloudProvider;
   available: boolean;
@@ -14,6 +16,8 @@ export interface CliStatus {
   version?: string;
   minimum_version?: string;
   install_url?: string;
+  can_install?: boolean;
+  executable_path?: string;
   code: string;
   message: string;
 }
@@ -25,13 +29,15 @@ export interface LoginOptions {
   sso_region?: string;
   account?: string;
   role?: string;
-  accessKeyId?: string;
-  secretAccessKey?: string;
+  tenant?: string;
 }
 export interface CloudAuth {
   check_cli(): Promise<CliStatus>;
+  install_cli(): Promise<CliStatus>;
   login(options: LoginOptions): Promise<CloudIdentity>;
   whoami(region: string): Promise<CloudIdentity>;
+  list_scopes(): Promise<CloudScope[]>;
+  prepare_deployment(): Promise<{ ready: boolean; message: string }>;
   select_scope(identity: CloudIdentity): Promise<CloudIdentity>;
   logout(): Promise<void>;
   cancel(): Promise<void>;
@@ -46,8 +52,11 @@ export function cloudAuth(provider: CloudProvider): CloudAuth {
   }
   return {
     check_cli: () => invoke('check_cli'),
+    install_cli: () => invoke('install_cli'),
     login: options => invoke('login', options),
     whoami: region => invoke('whoami', { region }),
+    list_scopes: () => invoke('list_scopes'),
+    prepare_deployment: () => invoke('prepare_deployment'),
     select_scope: identity => invoke('select_scope', identity),
     logout: () => invoke('logout'),
     cancel: () => invoke('cancel'),

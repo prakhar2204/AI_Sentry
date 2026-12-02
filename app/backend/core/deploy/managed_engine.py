@@ -268,7 +268,8 @@ class ManagedModelEngine(BaseDeployEngine):
     def _gcp(self, record, cli, context):
         name, region, project = record['deployment_id'], record['region'], record['account_id']
         self._save(record, 'Enabling model build and serving APIs')
-        cli.call(['services', 'enable', 'aiplatform.googleapis.com', 'artifactregistry.googleapis.com', 'cloudbuild.googleapis.com'], output=False, timeout=900)
+        cli.call(['services', 'enable', 'aiplatform.googleapis.com', 'artifactregistry.googleapis.com', 'cloudbuild.googleapis.com',
+            'iam.googleapis.com', 'storage.googleapis.com'], output=False, timeout=900)
         self._own(record, 'repository', name)
         cli.call(['artifacts', 'repositories', 'create', name, '--location', region, '--repository-format', 'docker', '--labels', 'sentryphi=true,deployment-id=' + name])
         account = name + '@' + project + '.iam.gserviceaccount.com'

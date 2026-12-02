@@ -25,8 +25,8 @@ Engine availability in the bundle:
     - GarakAdapter:  included if garak is installed in the build environment
     - PyRITAdapter:  included if pyrit is installed in the build environment
 
-Any engine NOT installed at build time will show as unavailable at runtime,
-but the app will gracefully fall back to MockEngine.
+Both engines are required for a release build. Missing dependencies fail the build;
+production scans never silently substitute simulation results.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ import os
 import subprocess
 import sys
 import importlib.util
+import shutil
 from pathlib import Path
 
 # ─────────────────────────────────────────────
@@ -101,6 +102,9 @@ ALWAYS_HIDDEN = [
     "core.validator",
     "core.estimator",
     "export_handler",
+    "core.deploy.cloud_environment",
+    "core.deploy.managed_cli",
+    "core.deploy.managed_engine",
     # Python standard library used indirectly
     "json",
     "pathlib",
@@ -115,7 +119,7 @@ ALWAYS_HIDDEN = [
     "anyio",
     "sniffio",
     "h11",
-    # AWS SDK (token-based deployment without CLI)
+    # SDK dependency used by scan/provider integrations (cloud deployment uses CLI)
     "boto3",
     "botocore",
     "s3transfer",
@@ -152,6 +156,30 @@ PYRIT_HIDDEN = [
 #  Build
 # ─────────────────────────────────────────────
 
+def stage_runtime_source() -> Path:
+    """Allowlist application sources; never ship local scan outputs/test caches."""
+    stage = DIST_DIR / '_runtime_source' / 'backend'
+    if stage.resolve() != stage.absolute() or not stage.resolve().is_relative_to(FRONTEND_DIR.resolve()):
+        raise RuntimeError('Runtime staging directory must be inside the frontend build directory')
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    sources = [BACKEND_DIR / name for name in ('ipc_server.py', 'export_handler.py', '__init__.py', '__main__.py',
+        'pyproject.toml', 'requirements-scan.txt', 'THIRD_PARTY_LICENSES.md', 'example_manifest.json')]
+    for directory in ('core', 'services', 'cli'):
+        sources.extend((BACKEND_DIR / directory).rglob('*.py'))
+    for source in sources:
+        if not source.is_file() or not source.resolve().is_relative_to(BACKEND_DIR.resolve()):
+            raise RuntimeError(f'Invalid runtime source: {source.name}')
+        relative = source.relative_to(BACKEND_DIR)
+        if any(part in ('tests', 'scan_artifacts', '__pycache__') for part in relative.parts):
+            continue
+        target = stage / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    return stage
+
+
 def build(onefile: bool = True) -> int:
     """Run PyInstaller and return exit code."""
     engines = check_engines()
@@ -165,10 +193,7 @@ def build(onefile: bool = True) -> int:
     if engines["pyrit"]:
         hidden.extend(PYRIT_HIDDEN)
 
-    # Collect data files — backend Python source (needed for relative imports in core/)
-    data_specs = [
-        f"{BACKEND_DIR}{os.sep}core{os.sep}*{os.sep}*.py:core",
-    ]
+    runtime_source = stage_runtime_source()
 
     cmd = [
         sys.executable, "-m", "PyInstaller",
@@ -196,15 +221,21 @@ def build(onefile: bool = True) -> int:
 
     # Add backend as a datas entry so core/ package is importable
     cmd += [
-        "--add-data", f"{BACKEND_DIR}{os.pathsep}backend",
+        "--add-data", f"{runtime_source}{os.pathsep}backend",
     ]
 
     # Add core/deploy scripts as real files so __file__-relative paths work.
     # local_transformers_server.py does Path(__file__).parent/'deploy'/'serving_runtime.py'
     # which resolves to _MEIPASS/core/deploy/serving_runtime.py in frozen mode.
-    core_deploy = BACKEND_DIR / "core" / "deploy"
+    core_deploy = runtime_source / "core" / "deploy"
     if core_deploy.is_dir():
         cmd += ["--add-data", f"{core_deploy}{os.pathsep}core/deploy"]
+
+    # Frozen local_model_server resolves ../bin from its module location. Include
+    # the runtime binaries there, excluding unrelated developer output files.
+    for binary in sorted((BACKEND_DIR / 'bin').glob('*')):
+        if binary.is_file() and binary.suffix.lower() in ('.exe', '.dll'):
+            cmd += ['--add-data', f'{binary}{os.pathsep}bin']
 
     # Bundle garak's data files (YAML configs, JSON prompts, text resources)
     # Without these, garak crashes at runtime looking for garak.core.yaml etc.
@@ -268,6 +299,9 @@ def copy_to_resources(onefile: bool) -> None:
         src_dir = DIST_DIR / "ipc_server"
         dst_dir = resources_dir / "ipc_server"
         if src_dir.exists():
+            expected = (FRONTEND_DIR / 'resources' / 'backend' / 'ipc_server').absolute()
+            if dst_dir.resolve() != expected or not dst_dir.resolve().is_relative_to(FRONTEND_DIR.resolve()):
+                raise RuntimeError('Refusing to replace a backend bundle outside the frontend resources directory')
             if dst_dir.exists():
                 shutil.rmtree(dst_dir)
             shutil.copytree(src_dir, dst_dir)

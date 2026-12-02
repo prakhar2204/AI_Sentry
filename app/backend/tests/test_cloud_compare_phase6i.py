@@ -441,17 +441,13 @@ class TestComparisonLogicContracts:
                 "Bedrock monthly cost must be null (token-based, requires request volume)"
             )
 
-    def test_scan_bypass_injects_simulated_report(self):
-        """ScanPage must have a dev bypass that injects a simulated report."""
+    def test_production_scan_does_not_inject_simulated_report(self):
+        """Cloud planning must be based on a real completed scan, not a dev bypass."""
         scan_page = Path(__file__).parent.parent.parent / "frontend" / "src" / "pages" / "ScanPage.tsx"
         if scan_page.exists():
             content = scan_page.read_text(encoding="utf-8", errors="ignore")
-            assert "dev-bypass" in content or "devBypass" in content or "handleDevSkip" in content, (
-                "ScanPage must have a dev bypass for testing"
-            )
-            assert "buildSimulatedReport" in content, (
-                "Dev bypass must inject a simulated report via buildSimulatedReport"
-            )
+            assert "buildSimulatedReport" not in content
+            assert "handleDevSkip" not in content
 
 
 # ─────────────────────────────────────────────

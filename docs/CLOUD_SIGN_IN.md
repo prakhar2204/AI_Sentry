@@ -1,5 +1,9 @@
 # Cloud sign-in and AWS deployment
 
+> Historical implementation notes. The current three-provider workflow, setup and
+> storage contract are documented in [CLOUD_SETUP_AND_ACCEPTANCE.txt](CLOUD_SETUP_AND_ACCEPTANCE.txt).
+> See [verification results](CLOUD_VERIFICATION_2026-11-30.txt) for the 30 November repair.
+
 Updated 2026-11-16. The desktop application uses the official AWS CLI, not an application-owned OAuth implementation. Azure and GCP implement the same interface as disabled stubs for the accepted AWS-first stage.
 
 ## Sign-in workflow

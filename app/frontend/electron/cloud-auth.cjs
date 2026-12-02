@@ -1,517 +1,301 @@
 'use strict';
-/**
- * Sentryɸ — Cloud Authentication (No External CLI Required)
- *
- * Authenticates with AWS, Azure, and GCP using built-in REST APIs.
- * Zero external dependencies — no aws/az/gcloud CLI installation needed.
- *
- * AWS:   Access Key + Secret Key → validated via STS GetCallerIdentity (AWS Sig V4)
- * Azure: Device Code OAuth2 flow → browser opens microsoft.com/devicelogin
- * GCP:   OAuth2 loopback flow → browser opens accounts.google.com
- */
-const https = require('node:https');
-const http = require('node:http');
-const crypto = require('node:crypto');
-const { URL } = require('node:url');
+// Provider CLIs own browser callbacks, tokens, refresh and credential files.
+const cp = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { discoverCli, windowsTool } = require('./cloud-tools.cjs');
+const INFO = {
+  aws: { executable: 'aws', region: 'us-east-1', install_url: 'https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html' },
+  azure: { executable: 'az', region: 'eastus', install_url: 'https://learn.microsoft.com/en-us/cli/azure/install-azure-cli' },
+  gcp: { executable: 'gcloud', region: 'us-central1', install_url: 'https://cloud.google.com/sdk/docs/install' },
+};
+class CloudAuthError extends Error { constructor(code, message) { super(message); this.code = code; } }
+const fail = (code, message) => new CloudAuthError(code, message);
 
-class CloudAuthError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+function isolatedEnvironment(provider, root, parent = process.env, profile = 'sentryphi-console') {
+  const env = { ...parent };
+  for (const key of Object.keys(env)) {
+    if (/^(AWS_|AZURE_|CLOUDSDK_|GOOGLE_APPLICATION_CREDENTIALS$|GOOGLE_OAUTH_ACCESS_TOKEN$|GCLOUD_|BOTO_CONFIG$|BOTO_PATH$)/i.test(key)) delete env[key];
+  }
+  const directory = path.resolve(root, provider);
+  if (provider === 'aws') Object.assign(env, {
+    HOME: path.join(directory, 'home'), USERPROFILE: path.join(directory, 'home'),
+    AWS_CONFIG_FILE: path.join(directory, 'config'), AWS_SHARED_CREDENTIALS_FILE: path.join(directory, 'credentials'),
+    AWS_LOGIN_CACHE_DIRECTORY: path.join(directory, 'login-cache'), AWS_PROFILE: profile, AWS_DEFAULT_PROFILE: profile,
+    AWS_PAGER: '', AWS_CLI_AUTO_PROMPT: 'off', AWS_EC2_METADATA_DISABLED: 'true',
+  });
+  if (provider === 'azure') Object.assign(env, {
+    AZURE_CONFIG_DIR: directory, AZURE_CORE_ENABLE_BROKER_ON_WINDOWS: 'false',
+    AZURE_CORE_ENABLE_BROKER_ON_MAC: 'false', AZURE_CORE_LOGIN_EXPERIENCE_V2: 'off',
+    AZURE_CORE_COLLECT_TELEMETRY: 'false', AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no',
+  });
+  if (provider === 'gcp') Object.assign(env, {
+    CLOUDSDK_CONFIG: directory, CLOUDSDK_CORE_DISABLE_PROMPTS: '1', CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: 'true',
+  });
+  return env;
 }
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function httpsJson(method, url, body, headers = {}, timeoutMs = 30000) {
-  return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const payload = typeof body === 'string' ? body : (body ? JSON.stringify(body) : '');
-    const options = {
-      hostname: parsed.hostname, path: parsed.pathname + parsed.search,
-      method, headers: { ...headers, ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}) },
-    };
-    const req = https.request(options, res => {
-      let data = '';
-      res.on('data', chunk => { data += chunk; });
-      res.on('end', () => {
-        try { resolve({ status: res.statusCode, body: JSON.parse(data) }); }
-        catch { resolve({ status: res.statusCode, body: data }); }
+function classify(stderr, login) {
+  if (/SignInLocalDevelopmentAccess|signin:.*(Create|OAuth)|signin:AuthorizeOAuth2Access/i.test(stderr))
+    return fail('MISSING_POLICY', 'Ask your AWS administrator to grant SignInLocalDevelopmentAccess to the identity you use to sign in.');
+  if (/expired|invalid_grant|reauth|ExpiredToken|InvalidClientTokenId|please run.*login|not logged in/i.test(stderr))
+    return fail('EXPIRED_SESSION', 'Your cloud session has expired. Sign in again and confirm your account.');
+  if (/not recognized|not found|ENOENT/i.test(stderr)) return fail('CLI_MISSING', 'Provider tools are missing or damaged. Use Install / repair tools, then check again.');
+  return fail(login ? 'LOGIN_FAILED' : 'PROVIDER_FAILED', login
+    ? 'Sign-in did not complete. Retry in your system browser; check account access or use another-device sign-in.'
+    : 'The provider could not verify this request. Check your account access, network and selected subscription or project.');
+}
+class CloudAuth {
+  constructor(provider, root, options = {}) {
+    if (!INFO[provider] || !root) throw new Error('An isolated cloud session directory is required');
+    this.provider = provider; this.root = path.resolve(root); this.options = options;
+    this.spawn = options.spawn || cp.spawn;
+    this.mkdir = options.mkdir || fs.mkdirSync; this.remove = options.remove || fs.rmSync;
+    this.platform = options.platform || process.platform;
+    this.onProgress = options.onProgress || (() => {});
+    this.profile = 'sentryphi-console'; this.region = INFO[provider].region;
+    this.scope = null; this.identity = null; this.active = null; this.children = new Set();
+  }
+  env() { return isolatedEnvironment(this.provider, this.root, this.options.env || process.env, this.profile); }
+  executable() {
+    const executable = (this.options.resolveExecutable || discoverCli)(this.provider, { env: this.options.env || process.env, platform: this.platform });
+    if (!executable) throw fail('CLI_MISSING', 'The official ' + INFO[this.provider].executable + ' CLI is not installed. Select Install tools to set it up here.');
+    return executable;
+  }
+  progress(stage, message) { this.onProgress({ provider: this.provider, stage, message }); }
+  prepare() {
+    this.mkdir(path.join(this.root, this.provider), { recursive: true, mode: 0o700 });
+    if (this.provider === 'aws') this.mkdir(path.join(this.root, 'aws', 'home'), { recursive: true, mode: 0o700 });
+  }
+  clearCache() {
+    // Fixed provider child of a main-process session root, never renderer input.
+    const target = path.resolve(this.root, this.provider);
+    if (path.dirname(target) !== this.root || !INFO[path.basename(target)]) throw new Error('Invalid session directory');
+    this.remove(target, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+  kill(child) {
+    if (this.options.killTree) return this.options.killTree(child);
+    if (this.platform === 'win32' && child.pid) {
+      cp.spawnSync('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+    } else child.kill();
+  }
+  async run(args, { json = false, login = false, remote = false, timeoutMs = 60000 } = {}) {
+    if (this.active?.signal.aborted) throw this.active.signal.reason;
+    this.prepare();
+    let exe = this.executable(), argv = args;
+    // Windows az/gcloud use .cmd launchers. Reject shell metacharacters.
+    if (this.platform === 'win32' && this.provider !== 'aws' && !remote) {
+      if ([exe, ...args].some(a => /["&|<>^%\r\n!]/.test(a))) throw fail('INVALID_SCOPE', 'Unsupported character in cloud settings or the CLI installation path.');
+      const launcher = /\.(cmd|exe)$/i.test(exe) ? exe : exe + '.cmd';
+      argv = ['/d', '/s', '/c', '"' + [launcher, ...args].map(a => '"' + a + '"').join(' ') + '"']; exe = windowsTool('cmd.exe');
+    }
+    if (remote) {
+      if (this.platform !== 'win32') throw fail('REMOTE_UNAVAILABLE', 'Another-device sign-in is available on Windows. Use browser sign-in on this system.');
+      const quote = s => "'" + s.replace(/'/g, "''") + "'";
+      const command = '& ' + quote(exe) + ' ' + args.map(quote).join(' ') + '; exit $LASTEXITCODE';
+      const encoded = Buffer.from(command, 'utf16le').toString('base64');
+      // User explicitly selected interactive terminal login. Codes stay in CLI.
+      const script = "$p=Start-Process powershell.exe -ArgumentList '-NoProfile','-EncodedCommand','" + encoded + "' -WindowStyle Normal -PassThru -Wait; exit $p.ExitCode";
+      exe = 'powershell.exe'; argv = ['-NoProfile', '-NonInteractive', '-Command', script];
+    }
+    return new Promise((resolve, reject) => {
+      let stdout = '', stderr = '', done = false, child;
+      const signal = this.active?.signal;
+      const finish = (err, value) => {
+        if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', abort);
+        if (child) this.children.delete(child);
+        err ? reject(err) : resolve(value);
+      };
+      const stop = err => { finish(err); if (child) this.kill(child); };
+      const abort = () => stop(signal.reason);
+      const timer = setTimeout(() => stop(fail('TIMEOUT', 'Cloud sign-in or verification timed out. Close the old login tab and retry.')), timeoutMs);
+      const env = this.env();
+      if (remote && this.provider === 'gcp') env.CLOUDSDK_CORE_DISABLE_PROMPTS = '0';
+      try { child = this.spawn(exe, argv, { env, shell: false, windowsHide: true,
+        windowsVerbatimArguments: path.basename(exe).toLowerCase() === 'cmd.exe', stdio: ['ignore', 'pipe', 'pipe'] }); }
+      catch { finish(fail('CLI_START_FAILED', 'Windows could not start the installed provider CLI. Use Install / repair tools and check antivirus or application-control restrictions.')); return; }
+      this.children.add(child); signal?.addEventListener('abort', abort, { once: true });
+      child.stdout.on('data', data => {
+        if (!login && !remote) stdout += data.toString();
+        if (stdout.length > 4 * 1024 * 1024) stop(fail('INVALID_RESPONSE', 'Provider response exceeded the supported size.'));
+      });
+      child.stderr.on('data', data => { stderr = (stderr + data.toString()).slice(-16384); });
+      child.on('error', err => finish(fail(err.code === 'ENOENT' || /ENOENT/.test(err.message) ? 'CLI_MISSING' : 'CLI_START_FAILED', 'The provider CLI could not start. Use Install / repair tools, then check again.')));
+      child.on('close', code => {
+        if (done) return;
+        if (code !== 0) { finish(classify(stderr, login)); return; }
+        if (!json) { finish(null, stdout); return; }
+        try { finish(null, JSON.parse(stdout)); }
+        catch { finish(fail('INVALID_RESPONSE', 'The provider returned an invalid identity response. Retry sign-in.')); }
       });
     });
-    req.on('error', reject);
-    req.setTimeout(timeoutMs, () => { req.destroy(); reject(new Error('Request timed out')); });
-    if (payload) req.write(payload);
-    req.end();
-  });
-}
-
-function formPost(url, params, timeoutMs = 30000) {
-  const body = new URLSearchParams(params).toString();
-  return httpsJson('POST', url, body, { 'Content-Type': 'application/x-www-form-urlencoded' }, timeoutMs);
-}
-
-// ─── AWS Signature V4 ───────────────────────────────────────────────────────
-
-function awsSigV4(accessKeyId, secretAccessKey, region, service, method, host, path, body = '', extraHeaders = {}) {
-  const now = new Date();
-  const dateStamp = now.toISOString().replace(/[-:T]/g, '').slice(0, 8);
-  const amzDate = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z/, 'Z');
-  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
-
-  const headers = { host, 'x-amz-date': amzDate, ...extraHeaders };
-  const signedHeaderKeys = Object.keys(headers).sort().map(k => k.toLowerCase());
-  const signedHeaders = signedHeaderKeys.join(';');
-  const canonicalHeaders = signedHeaderKeys.map(k => `${k}:${headers[k]}\n`).join('');
-  const payloadHash = crypto.createHash('sha256').update(body).digest('hex');
-
-  const canonicalRequest = [method, path, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
-  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope,
-    crypto.createHash('sha256').update(canonicalRequest).digest('hex')].join('\n');
-
-  const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
-  const signingKey = hmac(hmac(hmac(hmac(`AWS4${secretAccessKey}`, dateStamp), region), service), 'aws4_request');
-  const signature = crypto.createHmac('sha256', signingKey).update(stringToSign).digest('hex');
-
-  const authorization = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  return { ...headers, Authorization: authorization };
-}
-
-// ─── Base Class ──────────────────────────────────────────────────────────────
-
-class CloudAuth {
-  constructor(provider, options = {}) {
-    this.provider = provider;
-    this.onProgress = options.onProgress || (() => {});
-    this.openExternal = options.openExternal || (() => {});
-    this.scope = null;      // confirmed identity
-    this.credentials = null; // stored credentials/tokens
   }
   async check_cli() {
-    return { provider: this.provider, available: true, implemented: true,
-      code: 'READY', message: `${this.provider.toUpperCase()} authentication is built-in — no CLI needed.` };
-  }
-  async login() { throw new CloudAuthError('NOT_IMPLEMENTED', 'Override login()'); }
-  async whoami() { throw new CloudAuthError('NOT_IMPLEMENTED', 'Override whoami()'); }
-  async select_scope(selection) { this.scope = { ...selection }; return this.scope; }
-  async logout() { this.credentials = null; this.scope = null; return { logged_out: true }; }
-  cancel() { this.scope = null; }
-  getCredentialsEnv() { return {}; }
-}
-
-// ─── AWS Authentication (OAuth2 Browser Flow + Access Key fallback) ──────────
-// Primary: Opens AWS sign-in in browser → federation token → STS validation
-// Fallback: Access Key + Secret Key entry (for programmatic/CI use)
-
-class AwsCloudAuth extends CloudAuth {
-  constructor(options) { super('aws', options); this._server = null; }
-
-  async login(options = {}) {
-    const validRegion = options.region || 'us-east-1';
-    if (!/^[a-z]{2}(-[a-z]+)+-\d+$/.test(validRegion))
-      throw new CloudAuthError('INVALID_SCOPE', 'Enter a valid AWS region (e.g., us-east-1).');
-
-    // If access keys provided directly (fallback/programmatic mode), validate them
-    if (options.accessKeyId && options.secretAccessKey) {
-      return this._loginWithKeys(options.accessKeyId, options.secretAccessKey, validRegion);
-    }
-
-    // Primary flow: Open AWS Console sign-in in browser → user authenticates →
-    // redirect back to our localhost callback with temporary credentials
-    this.onProgress({ provider: 'aws', stage: 'browser',
-      message: 'Opening AWS sign-in in your browser. Sign in and return here.' });
-
-    const authResult = await new Promise((resolve, reject) => {
-      const server = http.createServer((req, res) => {
-        const url = new URL(req.url, 'http://localhost');
-        const path = url.pathname;
-
-        if (path === '/aws-credentials') {
-          // Serve the credential capture page
-          res.writeHead(200, { 'Content-Type': 'text/html' });
-          res.end(AWS_CREDENTIAL_PAGE);
-          return;
-        }
-
-        if (path === '/aws-callback') {
-          const accessKeyId = url.searchParams.get('accessKeyId');
-          const secretAccessKey = url.searchParams.get('secretAccessKey');
-          const sessionToken = url.searchParams.get('sessionToken') || '';
-
-          res.writeHead(200, { 'Content-Type': 'text/html' });
-          if (accessKeyId && secretAccessKey) {
-            res.end(`<html><body style="font-family:system-ui;text-align:center;padding:60px;background:#1a1a2e;color:#eee">
-              <h2>✅ Credentials received</h2>
-              <p>Return to Sentryɸ — validating your identity...</p>
-              <script>setTimeout(()=>window.close(),1500)</script></body></html>`);
-            server.close(); this._server = null;
-            resolve({ accessKeyId, secretAccessKey, sessionToken });
-          } else {
-            res.end(`<html><body style="font-family:system-ui;text-align:center;padding:60px;background:#1a1a2e;color:#eee">
-              <h2>❌ Missing credentials</h2><p>Please enter both Access Key ID and Secret Access Key.</p>
-              <a href="/aws-credentials">Try again</a></body></html>`);
-          }
-          return;
-        }
-
-        // Default: redirect to credential page
-        res.writeHead(302, { Location: '/aws-credentials' });
-        res.end();
-      });
-
-      this._server = server;
-      server.listen(0, '127.0.0.1', () => {
-        const port = server.address().port;
-        // Open our local credential capture page which guides the user
-        this.openExternal(`http://127.0.0.1:${port}/aws-credentials`);
-      });
-      setTimeout(() => { server.close(); this._server = null;
-        reject(new CloudAuthError('TIMEOUT', 'AWS sign-in timed out.')); }, 300000);
-    });
-
-    return this._loginWithKeys(authResult.accessKeyId, authResult.secretAccessKey, validRegion, authResult.sessionToken);
-  }
-
-  async _loginWithKeys(accessKeyId, secretAccessKey, region, sessionToken) {
-    this.onProgress({ provider: 'aws', stage: 'validating', message: 'Validating AWS credentials...' });
-
-    const host = `sts.${region}.amazonaws.com`;
-    const body = 'Action=GetCallerIdentity&Version=2011-06-15';
-    const extraHeaders = { 'content-type': 'application/x-www-form-urlencoded' };
-    if (sessionToken) extraHeaders['x-amz-security-token'] = sessionToken;
-    const headers = awsSigV4(accessKeyId, secretAccessKey, region, 'sts', 'POST', host, '/', body, extraHeaders);
-    if (sessionToken) headers['x-amz-security-token'] = sessionToken;
-
-    let response;
+    const info = { provider: this.provider, implemented: true, can_install: this.platform === 'win32', ...INFO[this.provider] };
     try {
-      response = await httpsJson('POST', `https://${host}/`, body, headers);
-    } catch (err) {
-      throw new CloudAuthError('NETWORK_ERROR', `Could not reach AWS: ${err.message}`);
+      const raw = await this.run(this.provider === 'azure' ? ['version', '--output', 'json'] : this.provider === 'gcp' ? ['version', '--format=json'] : ['--version']);
+      const version = this.provider === 'aws' ? raw.match(/aws-cli\/(\d+\.\d+\.\d+)/)?.[1]
+        : JSON.parse(raw)[this.provider === 'azure' ? 'azure-cli' : 'Google Cloud SDK'];
+      if (!version) throw fail('CLI_OLD', 'The CLI version could not be identified. Install the current official release.');
+      if (this.provider === 'aws') {
+        const [major, minor] = version.split('.').map(Number);
+        if (major < 2 || (major === 2 && minor < 32)) return { ...info, available: false, version, minimum_version: '2.32.0', code: 'CLI_OLD', message: 'Upgrade AWS CLI to 2.32.0 or newer for official browser sign-in.' };
+      }
+      return { ...info, available: true, version, executable_path: this.executable(), code: 'READY', message: 'Official CLI ' + version + ' is ready.' };
+    } catch (error) {
+      if (error.code === 'CANCELLED' || error.code === 'TIMEOUT') throw error;
+      return { ...info, available: false, code: error.code || 'CLI_MISSING', message: error.message || 'Install the official cloud CLI.' };
     }
-
-    const bodyStr = typeof response.body === 'string' ? response.body : JSON.stringify(response.body);
-    if (response.status !== 200) {
-      if (/InvalidClientTokenId|SignatureDoesNotMatch/i.test(bodyStr))
-        throw new CloudAuthError('INVALID_CREDENTIALS', 'AWS rejected these credentials. Check your Access Key ID and Secret Access Key.');
-      if (/ExpiredToken/i.test(bodyStr))
-        throw new CloudAuthError('EXPIRED_SESSION', 'These AWS credentials have expired. Generate new ones.');
-      throw new CloudAuthError('AUTH_FAILED', `AWS authentication failed (HTTP ${response.status}).`);
-    }
-
-    const account = bodyStr.match(/<Account>(\d+)<\/Account>/)?.[1] || '';
-    const arn = bodyStr.match(/<Arn>([^<]+)<\/Arn>/)?.[1] || '';
-    const userId = bodyStr.match(/<UserId>([^<]+)<\/UserId>/)?.[1] || '';
-    if (!account || !arn)
-      throw new CloudAuthError('INVALID_IDENTITY', 'AWS returned an unexpected response.');
-
-    this.credentials = { accessKeyId, secretAccessKey, sessionToken, region };
-    const identity = { provider: 'aws', account, identity: arn, user_id: userId, region };
-    this.onProgress({ provider: 'aws', stage: 'verified', identity, message: `Verified: ${arn}` });
-    return identity;
   }
-
-  async whoami() {
-    if (!this.credentials) throw new CloudAuthError('NOT_AUTHENTICATED', 'Sign in to AWS first.');
-    return this._loginWithKeys(this.credentials.accessKeyId, this.credentials.secretAccessKey,
-      this.credentials.region, this.credentials.sessionToken);
+  async login(options = {}) {
+    if (this.active) throw fail('LOGIN_BUSY', 'A sign-in is already running. Cancel it before starting another.');
+    this.region = options.region || INFO[this.provider].region;
+    if (!/^[a-z][a-z0-9-]{1,40}$/.test(this.region)) throw fail('INVALID_SCOPE', 'Enter a valid provider region.');
+    this.scope = null; this.identity = null;
+    const controller = new AbortController(); this.active = controller;
+    const timer = setTimeout(() => controller.abort(fail('TIMEOUT', 'Sign-in timed out. Close the old browser tab and retry.')), this.options.timeoutMs || 300000);
+    try {
+      const status = await this.check_cli();
+      if (!status.available) throw fail(status.code, status.message);
+      this.clearCache(); this.prepare();
+      this.progress('browser', options.remote ? 'Complete sign-in in the official CLI terminal. The app will return after verification.' : 'Sign in on the provider page in your system browser. This window will return after verification.');
+      await this.startLogin(options);
+      this.progress('validating', 'Sign-in completed. Verifying your cloud identity and available accounts…');
+      this.identity = await this.whoami();
+      this.progress('verified', 'Identity verified. Choose and confirm the deployment account.');
+      return this.identity;
+    } catch (error) {
+      this.scope = null; this.identity = null;
+      try { this.clearCache(); } catch { /* normal exit retries cleanup */ }
+      throw error;
+    } finally { clearTimeout(timer); this.active = null; }
   }
-
+  cancel() { this.scope = null; this.active?.abort(fail('CANCELLED', 'Sign-in cancelled. You can close the provider login tab.')); return { cancelled: true }; }
   async select_scope(selection) {
-    if (!this.credentials) throw new CloudAuthError('NOT_AUTHENTICATED', 'Sign in to AWS first.');
-    this.scope = { ...selection, provider: 'aws' };
-    return this.scope;
+    if (this.active) throw fail('LOGIN_BUSY', 'Wait for sign-in to finish.');
+    if (!this.identity) throw fail('NOT_AUTHENTICATED', 'Sign in first.');
+    if (!selection.account) throw fail('INVALID_SCOPE', 'Choose a deployment account.');
+    const actual = await this.whoami({ account: selection.account });
+    if (actual.identity !== this.identity.identity || selection.identity !== actual.identity || selection.account !== actual.account || selection.region !== this.region)
+      throw fail('IDENTITY_CHANGED', 'Account or region changed. Sign in and confirm your settings again.');
+    this.scope = { ...actual, region: this.region }; return this.scope;
   }
-
-  cancel() { if (this._server) { this._server.close(); this._server = null; } this.scope = null; }
-
-  getCredentialsEnv() {
-    if (!this.credentials) return {};
-    const env = {
-      AWS_ACCESS_KEY_ID: this.credentials.accessKeyId,
-      AWS_SECRET_ACCESS_KEY: this.credentials.secretAccessKey,
-      AWS_DEFAULT_REGION: this.credentials.region,
-      AWS_REGION: this.credentials.region,
-    };
-    if (this.credentials.sessionToken) env.AWS_SESSION_TOKEN = this.credentials.sessionToken;
-    return env;
+  async require_confirmed_scope(region) {
+    if (!this.scope || region && region !== this.scope.region) throw fail('SCOPE_UNCONFIRMED', 'Sign in and confirm your cloud account and region first.');
+    const confirmed = this.scope;
+    try {
+      const actual = await this.whoami({ account: confirmed.account });
+      if (actual.identity !== confirmed.identity || actual.account !== confirmed.account || actual.tenant !== confirmed.tenant)
+        throw fail('IDENTITY_CHANGED', 'Cloud identity changed. Sign in and confirm the account again.');
+      return confirmed;
+    } catch (error) { this.scope = null; throw error; }
   }
+  async logout() {
+    if (this.active) throw fail('LOGIN_BUSY', 'Cancel the current sign-in before signing out.');
+    this.scope = null; this.identity = null;
+    let failed = false;
+    try {
+      const commands = this.provider === 'gcp' ? [['auth', 'application-default', 'revoke', '--quiet'], ['auth', 'revoke', '--all', '--quiet']]
+        : [this.provider === 'azure' ? ['logout'] : this.profile === 'sentryphi-sso' ? ['sso', 'logout'] : ['logout', '--profile', this.profile]];
+      for (const args of commands) {
+        try { await this.run(args, { login: true }); } catch { failed = true; }
+      }
+    } finally { this.clearCache(); }
+    if (failed) throw fail('LOGOUT_INCOMPLETE', 'The local session was removed, but provider revocation could not be confirmed. Check your network or provider account security settings.');
+    return { logged_out: true };
+  }
+  async prepare_deployment() { return { ready: true, message: 'Provider tools are ready.' }; }
+  dispose() { this.cancel(); for (const child of this.children) this.kill(child); this.clearCache(); }
 }
-
-// HTML page served locally that guides the user through AWS sign-in
-const AWS_CREDENTIAL_PAGE = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Sentryɸ — AWS Sign In</title>
-<style>
-  *{margin:0;padding:0;box-sizing:border-box}
-  body{font-family:system-ui,-apple-system,sans-serif;background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);
-    color:#e0e0e0;min-height:100vh;display:flex;align-items:center;justify-content:center}
-  .card{background:rgba(255,255,255,0.08);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,0.12);
-    border-radius:16px;padding:40px;max-width:520px;width:100%}
-  h2{color:#fff;margin-bottom:8px;font-size:1.5rem}
-  .subtitle{color:#aaa;margin-bottom:24px;font-size:0.9rem;line-height:1.5}
-  .steps{background:rgba(0,0,0,0.3);border-radius:12px;padding:20px;margin-bottom:24px}
-  .step{display:flex;gap:12px;margin-bottom:12px;align-items:flex-start}
-  .step:last-child{margin-bottom:0}
-  .step-num{background:linear-gradient(135deg,#667eea,#764ba2);border-radius:50%;width:28px;height:28px;
-    display:flex;align-items:center;justify-content:center;font-size:0.85rem;font-weight:700;flex-shrink:0}
-  .step-text{font-size:0.9rem;line-height:1.5}
-  a.aws-link{display:inline-block;background:linear-gradient(135deg,#ff9900,#ff6600);color:#000;
-    padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700;margin-bottom:24px;
-    transition:transform 0.15s}
-  a.aws-link:hover{transform:scale(1.03)}
-  form{display:flex;flex-direction:column;gap:12px}
-  label{font-size:0.85rem;color:#ccc}
-  input{background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:8px;
-    padding:10px 14px;color:#fff;font-size:0.95rem;outline:none}
-  input:focus{border-color:#667eea}
-  button{background:linear-gradient(135deg,#667eea,#764ba2);border:none;padding:12px;border-radius:8px;
-    color:#fff;font-size:1rem;font-weight:600;cursor:pointer;margin-top:4px;transition:transform 0.15s}
-  button:hover{transform:scale(1.02)}
-  .note{font-size:0.75rem;color:#888;margin-top:12px;line-height:1.4}
-</style></head>
-<body><div class="card">
-  <h2>🔐 AWS Sign In</h2>
-  <p class="subtitle">Create temporary access credentials on the official AWS website, then paste them below.</p>
-  <div class="steps">
-    <div class="step"><div class="step-num">1</div><div class="step-text">Click the button below to open <strong>AWS Security Credentials</strong></div></div>
-    <div class="step"><div class="step-num">2</div><div class="step-text">Sign in to your AWS account on the official AWS website</div></div>
-    <div class="step"><div class="step-num">3</div><div class="step-text">Go to <strong>Access Keys</strong> → Create access key → Copy both keys</div></div>
-    <div class="step"><div class="step-num">4</div><div class="step-text">Paste them below and click <strong>Connect</strong></div></div>
-  </div>
-  <a href="https://console.aws.amazon.com/iam/home#/security_credentials" target="_blank" class="aws-link">
-    Open AWS Console ↗</a>
-  <form onsubmit="return submitCreds()">
-    <label>Access Key ID<input id="ak" placeholder="AKIA..." required autocomplete="off"/></label>
-    <label>Secret Access Key<input id="sk" type="password" placeholder="Enter your secret key" required autocomplete="off"/></label>
-    <button type="submit">Connect to AWS</button>
-  </form>
-  <p class="note">🔒 Your credentials are sent only to localhost and validated directly with AWS. They never leave your machine or pass through any third-party server.</p>
-</div>
-<script>
-function submitCreds(){
-  const ak=document.getElementById('ak').value.trim();
-  const sk=document.getElementById('sk').value.trim();
-  if(!ak||!sk){alert('Enter both keys');return false}
-  window.location='/aws-callback?accessKeyId='+encodeURIComponent(ak)+'&secretAccessKey='+encodeURIComponent(sk);
-  return false;
+class AwsCloudAuth extends CloudAuth {
+  constructor(root, options) { super('aws', root, options); }
+  async startLogin(options) {
+    this.profile = options.mode === 'sso' ? 'sentryphi-sso' : 'sentryphi-console';
+    const configure = (key, value) => this.run(['configure', 'set', key, value, '--profile', this.profile]);
+    await configure('region', this.region);
+    let args = ['login', '--profile', this.profile, '--region', this.region, '--no-cli-pager'];
+    if (options.mode === 'sso') {
+      if (!/^https:\/\/[a-zA-Z0-9-]+\.awsapps\.com\/start\/?$/.test(options.start_url || '') || !/^\d{12}$/.test(options.account || '') || !/^[\w+=,.@-]{1,128}$/.test(options.role || '') || !/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(options.sso_region || this.region))
+        throw fail('INVALID_SCOPE', 'Enter the Identity Center start URL, 12-digit account, permission-set role and SSO region.');
+      for (const [key, value] of Object.entries({ sso_start_url: options.start_url, sso_region: options.sso_region || this.region, sso_account_id: options.account, sso_role_name: options.role })) await configure(key, value);
+      args = ['sso', 'login', '--profile', this.profile];
+      if (options.remote) args.push('--use-device-code');
+    } else if (options.remote) args.push('--remote');
+    await this.run(args, { login: true, remote: !!options.remote, timeoutMs: this.options.timeoutMs || 300000 });
+  }
+  async whoami() {
+    const value = await this.run(['sts', 'get-caller-identity', '--profile', this.profile, '--region', this.region, '--output', 'json', '--no-cli-pager'], { json: true });
+    if (!/^\d{12}$/.test(value.Account || '') || !/^arn:aws[^:]*:(iam|sts):/.test(value.Arn || '')) throw fail('INVALID_IDENTITY', 'AWS did not return a valid account identity.');
+    return { provider: 'aws', account: value.Account, identity: value.Arn, user_id: value.UserId, region: this.region, profile: this.profile };
+  }
+  async list_scopes() { const v = await this.whoami(); return [{ id: v.account, name: v.account }]; }
 }
-</script></body></html>`;
-
-// ─── Azure Authentication (Device Code OAuth2 Flow) ──────────────────────────
-// Uses Azure PowerShell's public client ID — no app registration required.
-// The old Azure CLI client ID (04b07795) no longer works with /common tenant.
-
-const AZURE_CLIENT_ID = '1950a258-227b-4e31-a9cf-717495945fc2'; // Azure PowerShell public client
-const AZURE_SCOPE = 'https://management.azure.com/.default offline_access';
-const AZURE_TOKEN_URL = 'https://login.microsoftonline.com/organizations/oauth2/v2.0';
-
 class AzureCloudAuth extends CloudAuth {
-  constructor(options) { super('azure', options); this._polling = false; }
-
-  async login(options = {}) {
-    const region = options.region || 'eastus';
-
-    this.onProgress({ provider: 'azure', stage: 'device_code', message: 'Requesting device code from Microsoft...' });
-
-    // Step 1: Request device code
-    let dcResponse;
+  constructor(root, options) { super('azure', root, options); }
+  async prepare_deployment() {
+    if (this.active) throw fail('LOGIN_BUSY', 'Wait for sign-in to finish.');
     try {
-      dcResponse = await formPost(`${AZURE_TOKEN_URL}/devicecode`,
-        { client_id: AZURE_CLIENT_ID, scope: AZURE_SCOPE });
-    } catch (err) {
-      throw new CloudAuthError('AUTH_FAILED', `Azure login request failed: ${err.message}`);
-    }
-    if (!dcResponse.body?.device_code) {
-      const azureError = dcResponse.body?.error_description || dcResponse.body?.error || JSON.stringify(dcResponse.body).slice(0, 200);
-      throw new CloudAuthError('AUTH_FAILED', `Azure device code request failed (HTTP ${dcResponse.status}): ${azureError}`);
-    }
-
-    const { device_code, user_code, verification_uri, interval, expires_in } = dcResponse.body;
-    this.onProgress({
-      provider: 'azure', stage: 'browser',
-      message: `Opening Microsoft login — enter code: ${user_code}`,
-      user_code, verification_uri,
-    });
-
-    // Step 2: Open browser
-    this.openExternal(verification_uri || 'https://microsoft.com/devicelogin');
-
-    // Step 3: Poll for token
-    this._polling = true;
-    const pollInterval = Math.max((interval || 5) * 1000, 5000);
-    const deadline = Date.now() + (expires_in || 900) * 1000;
-    let pollCount = 0;
-
-    while (this._polling && Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, pollInterval));
-      if (!this._polling) throw new CloudAuthError('CANCELLED', 'Sign-in cancelled.');
-
-      pollCount++;
-      let tokenResponse;
-      try {
-        tokenResponse = await formPost(`${AZURE_TOKEN_URL}/token`, {
-          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          client_id: AZURE_CLIENT_ID, device_code,
-        }, 60000); // 60s timeout for auth polling
-      } catch (err) {
-        // Network error or timeout — retry on next poll, don't crash
-        this.onProgress({ provider: 'azure', stage: 'polling',
-          message: `Waiting for sign-in... (attempt ${pollCount}, retrying after network error)` });
-        continue;
-      }
-
-      if (tokenResponse.body?.access_token) {
-        this._polling = false;
-        this.credentials = { accessToken: tokenResponse.body.access_token,
-          refreshToken: tokenResponse.body.refresh_token, region };
-        this.onProgress({ provider: 'azure', stage: 'validating', message: 'Verifying Azure identity...' });
-        return await this._getIdentity(region);
-      }
-      if (tokenResponse.body?.error === 'authorization_pending') {
-        if (pollCount % 3 === 0) {
-          this.onProgress({ provider: 'azure', stage: 'polling',
-            message: `Waiting for sign-in... (attempt ${pollCount})` });
-        }
-        continue;
-      }
-      if (tokenResponse.body?.error === 'slow_down') { await new Promise(r => setTimeout(r, 5000)); continue; }
-      if (tokenResponse.body?.error === 'expired_token')
-        throw new CloudAuthError('TIMEOUT', 'Azure login timed out. Try again.');
-      throw new CloudAuthError('AUTH_FAILED', tokenResponse.body?.error_description || 'Azure login failed.');
-    }
-    throw new CloudAuthError('TIMEOUT', 'Azure login timed out.');
+      await this.run(['extension', 'show', '--name', 'ml', '--output', 'none']);
+      return { ready: true, message: 'Azure ML tools are ready.' };
+    } catch (error) { if (error.code !== 'PROVIDER_FAILED' && error.code !== 'CLI_MISSING') throw error; }
+    this.progress('preparing', 'Installing the official Azure ML extension for this session. This can take a few minutes…');
+    await this.run(['extension', 'add', '--name', 'ml', '--yes', '--output', 'none'], { timeoutMs: 180000 });
+    return { ready: true, message: 'Azure ML deployment extension is installed for this session.' };
   }
-
-  async _getIdentity(region) {
-    if (!this.credentials?.accessToken) throw new CloudAuthError('NOT_AUTHENTICATED', 'Sign in to Azure first.');
-    let r;
-    try {
-      r = await httpsJson('GET',
-        'https://management.azure.com/subscriptions?api-version=2020-01-01', null,
-        { Authorization: `Bearer ${this.credentials.accessToken}` }, 60000);
-    } catch (err) {
-      throw new CloudAuthError('AUTH_FAILED', `Azure identity check failed: ${err.message}`);
+  async startLogin(options) {
+    const args = ['login', '--output', 'none'];
+    if (options.remote) args.push('--use-device-code');
+    if (options.tenant) {
+      if (!/^[a-zA-Z0-9.-]{1,128}$/.test(options.tenant)) throw fail('INVALID_SCOPE', 'Enter a valid Azure tenant ID or domain.');
+      args.push('--tenant', options.tenant);
     }
-    if (r.status === 401) throw new CloudAuthError('EXPIRED_SESSION', 'Azure session expired. Sign in again.');
-    const subs = r.body?.value || [];
-    const sub = subs.find(s => s.state === 'Enabled') || subs[0];
-    if (!sub) throw new CloudAuthError('NO_SUBSCRIPTION', 'No enabled Azure subscription found.');
-    const identity = { provider: 'azure', account: sub.subscriptionId, identity: sub.displayName,
-      tenant: sub.tenantId, region: region || this.scope?.region || 'eastus' };
-    this.onProgress({ provider: 'azure', stage: 'verified', identity, message: `Verified: ${sub.displayName}` });
-    return identity;
+    await this.run(args, { login: true, remote: !!options.remote, timeoutMs: this.options.timeoutMs || 300000 });
   }
-
-  async whoami() { return this._getIdentity(this.scope?.region || this.credentials?.region || 'eastus'); }
-  cancel() { this._polling = false; this.scope = null; }
-
-  getCredentialsEnv() {
-    if (!this.credentials) return {};
-    return {
-      AZURE_ACCESS_TOKEN: this.credentials.accessToken,
-      AZURE_SUBSCRIPTION_ID: this.scope?.account || '',
-      AZURE_REGION: this.scope?.region || this.credentials.region || 'eastus',
-    };
+  async list_scopes() {
+    const values = await this.run(['account', 'list', '--all', '--output', 'json'], { json: true });
+    if (!Array.isArray(values)) throw fail('INVALID_RESPONSE', 'Azure subscriptions could not be read.');
+    return values.filter(v => v.state === 'Enabled').map(v => ({ id: v.id, name: v.name, tenant: v.tenantId }));
+  }
+  async whoami({ account } = {}) {
+    const args = ['account', 'show', '--output', 'json'];
+    if (account) {
+      if (!/^[\da-f-]{36}$/i.test(account)) throw fail('INVALID_SCOPE', 'Choose a valid Azure subscription.');
+      args.push('--subscription', account);
+    }
+    const value = await this.run(args, { json: true });
+    if (!/^[\da-f-]{36}$/i.test(value.id || '') || !value.user?.name || value.state !== 'Enabled') throw fail('NO_SUBSCRIPTION', 'No enabled Azure subscription is available for this login.');
+    // account show reads cached metadata; ARM proves that the session works.
+    await this.run(['rest', '--method', 'get', '--url', 'https://management.azure.com/subscriptions/' + value.id + '?api-version=2020-01-01', '--output', 'none']);
+    return { provider: 'azure', account: value.id, identity: value.user.name, tenant: value.tenantId, region: this.region };
   }
 }
-
-// ─── GCP Authentication (OAuth2 Loopback Flow) ──────────────────────────────
-// Uses Google Cloud CLI's public OAuth client — no registration required.
-
-const GCP_CLIENT_ID = '764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleusercontent.com';
-const GCP_CLIENT_SECRET = 'd-FL95Q19q7MQmFpd7hHD0Ty'; // Public, embedded in gcloud source
-const GCP_SCOPES = 'openid email profile https://www.googleapis.com/auth/cloud-platform';
-
 class GcpCloudAuth extends CloudAuth {
-  constructor(options) { super('gcp', options); this._server = null; }
-
-  async login(options = {}) {
-    const region = options.region || 'us-central1';
-    this.onProgress({ provider: 'gcp', stage: 'browser', message: 'Opening Google Cloud login in your browser...' });
-
-    // Start a temporary local HTTP server for the OAuth callback
-    const authCode = await new Promise((resolve, reject) => {
-      const server = http.createServer((req, res) => {
-        const url = new URL(req.url, `http://localhost`);
-        const code = url.searchParams.get('code');
-        const error = url.searchParams.get('error');
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end(`<html><body style="font-family:system-ui;text-align:center;padding:60px">
-          <h2>${code ? '✅ Signed in to Google Cloud' : '❌ Sign-in failed'}</h2>
-          <p>${code ? 'You can close this tab and return to Sentryɸ.' : error || 'Authentication was cancelled.'}</p>
-          <script>setTimeout(()=>window.close(),2000)</script></body></html>`);
-        server.close();
-        this._server = null;
-        if (code) resolve(code); else reject(new CloudAuthError('AUTH_FAILED', error || 'Google login cancelled.'));
-      });
-
-      this._server = server;
-      server.listen(0, '127.0.0.1', () => {
-        const port = server.address().port;
-        const redirectUri = `http://127.0.0.1:${port}`;
-        const state = crypto.randomBytes(16).toString('hex');
-        const codeVerifier = crypto.randomBytes(32).toString('base64url');
-        const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
-        this._codeVerifier = codeVerifier;
-        this._redirectUri = redirectUri;
-
-        const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
-          `client_id=${GCP_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}` +
-          `&response_type=code&scope=${encodeURIComponent(GCP_SCOPES)}` +
-          `&code_challenge=${codeChallenge}&code_challenge_method=S256` +
-          `&state=${state}&access_type=offline&prompt=consent`;
-        this.openExternal(authUrl);
-      });
-
-      setTimeout(() => { server.close(); reject(new CloudAuthError('TIMEOUT', 'Google login timed out.')); }, 300000);
-    });
-
-    // Exchange auth code for tokens
-    this.onProgress({ provider: 'gcp', stage: 'validating', message: 'Verifying Google Cloud identity...' });
-    const tokenResponse = await formPost('https://oauth2.googleapis.com/token', {
-      code: authCode, client_id: GCP_CLIENT_ID, client_secret: GCP_CLIENT_SECRET,
-      redirect_uri: this._redirectUri, grant_type: 'authorization_code',
-      code_verifier: this._codeVerifier,
-    });
-    if (!tokenResponse.body?.access_token)
-      throw new CloudAuthError('AUTH_FAILED', 'Could not get Google Cloud access token.');
-
-    this.credentials = { accessToken: tokenResponse.body.access_token,
-      refreshToken: tokenResponse.body.refresh_token, region };
-
-    return await this._getIdentity(region);
+  constructor(root, options) { super('gcp', root, options); }
+  async startLogin(options) {
+    const remoteArgs = options.remote ? ['--no-launch-browser'] : [];
+    await this.run(['auth', 'login', '--force', '--brief', ...remoteArgs], { login: true, remote: !!options.remote, timeoutMs: this.options.timeoutMs || 300000 });
+    const user = await this.activeAccount();
+    this.progress('browser', 'Google CLI access is connected. Complete the second official Google consent for application credentials.');
+    await this.run(['auth', 'application-default', 'login', user, '--disable-quota-project', ...remoteArgs], { login: true, remote: !!options.remote, timeoutMs: this.options.timeoutMs || 300000 });
   }
-
-  async _getIdentity(region) {
-    if (!this.credentials?.accessToken) throw new CloudAuthError('NOT_AUTHENTICATED', 'Sign in to Google Cloud first.');
-    // Get user info
-    const userInfo = await httpsJson('GET',
-      'https://www.googleapis.com/oauth2/v2/userinfo', null,
-      { Authorization: `Bearer ${this.credentials.accessToken}` });
-    const email = userInfo.body?.email || 'unknown';
-
-    // Get first active project
-    const projects = await httpsJson('GET',
-      'https://cloudresourcemanager.googleapis.com/v1/projects?filter=lifecycleState%3DACTIVE&pageSize=1', null,
-      { Authorization: `Bearer ${this.credentials.accessToken}` });
-    const project = projects.body?.projects?.[0];
-    const projectId = project?.projectId || '';
-
-    const identity = { provider: 'gcp', account: projectId, identity: email,
-      region: region || this.scope?.region || 'us-central1' };
-    this.onProgress({ provider: 'gcp', stage: 'verified', identity, message: `Verified: ${email}` });
-    return identity;
+  async activeAccount() {
+    const values = await this.run(['auth', 'list', '--filter=status:ACTIVE', '--format=json'], { json: true });
+    if (!Array.isArray(values) || values.length !== 1 || !/^[^\s<>"&|]+@[^\s<>"&|]+$/.test(values[0].account || '')) throw fail('NOT_AUTHENTICATED', 'Google Cloud did not return an active user account.');
+    return values[0].account;
   }
-
-  async whoami() { return this._getIdentity(this.scope?.region || this.credentials?.region || 'us-central1'); }
-  cancel() { if (this._server) { this._server.close(); this._server = null; } this.scope = null; }
-
-  getCredentialsEnv() {
-    if (!this.credentials) return {};
-    return {
-      GOOGLE_OAUTH_ACCESS_TOKEN: this.credentials.accessToken,
-      CLOUDSDK_CORE_PROJECT: this.scope?.account || '',
-      CLOUDSDK_COMPUTE_REGION: this.scope?.region || this.credentials.region || 'us-central1',
-    };
+  async list_scopes() {
+    const values = await this.run(['projects', 'list', '--filter=lifecycleState:ACTIVE', '--format=json'], { json: true });
+    if (!Array.isArray(values)) throw fail('INVALID_RESPONSE', 'Google Cloud projects could not be read.');
+    return values.map(v => ({ id: v.projectId, name: v.name || v.projectId }));
+  }
+  async whoami({ account } = {}) {
+    const identity = await this.activeAccount();
+    if (!account) account = (await this.list_scopes())[0]?.id || '';
+    if (account) {
+      if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(account)) throw fail('INVALID_SCOPE', 'Enter a valid Google Cloud project ID.');
+      const project = await this.run(['projects', 'describe', account, '--format=json'], { json: true });
+      if (project.projectId !== account || project.lifecycleState !== 'ACTIVE') throw fail('INVALID_SCOPE', 'Choose an active project available to this account.');
+    }
+    return { provider: 'gcp', account, identity, region: this.region };
   }
 }
-
-// ─── Exports ─────────────────────────────────────────────────────────────────
-
-module.exports = { CloudAuth, AwsCloudAuth, AzureCloudAuth, GcpCloudAuth, CloudAuthError };
+module.exports = { CloudAuth, AwsCloudAuth, AzureCloudAuth, GcpCloudAuth, CloudAuthError, isolatedEnvironment };

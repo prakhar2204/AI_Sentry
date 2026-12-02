@@ -97,7 +97,7 @@ class TestNoProvisioningCodeExists:
                                 "aws_engine", "azure_engine", "gcp_engine", "private_engine",
                                 "oauth_server", "aws_cli", "aws_templates", "state_store",
                                 "managed_cli", "managed_engine", "managed_templates",
-                                "model_package", "model_recommender", "serving_runtime")
+                                "model_package", "model_recommender", "serving_runtime", "cloud_environment")
             unexpected = [
                 f for f in deploy_files
                 if not any(f.startswith(p) for p in allowed_prefixes)

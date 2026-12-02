@@ -1,0 +1,40 @@
+SentryPhi v2.0.0 — Cloud sign-in and deployment
+
+- Official browser sign-in for AWS, Azure and Google Cloud through their official
+  CLIs. The provider handles authentication; SentryPhi verifies the account and
+  brings the app back to the foreground.
+- In-app setup downloads and installs missing Windows provider CLIs, verifies the
+  installer signature/publisher, and rechecks readiness without restarting the app.
+- Sign-in and deployment discover standard/custom registered CLI installation paths
+  even when the desktop inherited an outdated PATH.
+- Replaces the local AWS access-key form and custom Azure/Google OAuth code.
+- Verified account/subscription/project selection, confirmation before deployment,
+  session rechecks, cancellation, timeouts and clearer setup/error guidance.
+- Shared, isolated provider sessions connect sign-in to the existing SageMaker,
+  Azure ML and Vertex AI scanned-model deployment workflows.
+- Refreshed cloud connection UI and protection against update restarts during active
+  authentication or deployment. Existing scan engines and report features retained.
+- Application, report renderer, backend and installer version updated to 2.0.0.
+- Release packaging now includes only runtime sources and native model binaries;
+  development scan outputs, test fixtures and caches are excluded.
+
+Setup / upgrade notes
+Use Install / repair tools in the selected cloud's connection screen if needed.
+Approve the Windows administrator prompt for Azure; AWS/Google install per user.
+Azure ML tools are prepared when continuing after sign-in. Google Cloud
+may show two consent steps for CLI and application-default credentials.
+
+SentryPhi never requests or reads credential files or tokens. Official CLIs maintain
+an isolated temporary cache, removed on sign-out/normal exit. Browser cookies are
+provider-owned; forced termination or OS locks can leave temporary files.
+
+Validation
+Local authentication, deployment-contract, UI, report and packaging checks are
+documented with the release verification. Official CLI installation was tested for
+all three providers, and live Google Cloud browser login/return-to-app passed.
+AWS/Azure live login and cloud provisioning still require account-level acceptance.
+Billing, permissions, model compatibility
+and regional quotas must be checked before creating resources. Pricing is estimated.
+
+Windows x64. This installer is unsigned. Existing installations check for updates
+on startup; automatic installation waits while the user is working.

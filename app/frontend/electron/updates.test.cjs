@@ -75,7 +75,7 @@ test('startup checks once, downloads automatically, clamps progress and rejects 
   updater.checkForUpdates = async () => { checks++; };
   updater.downloadUpdate = async () => { downloads++; };
   const win = {isDestroyed: () => false, webContents: {mainFrame: {}, send() {}}};
-  registerUpdates({app:{getPath: () => dir, getVersion: () => '1.2.0'},
+  registerUpdates({app:{getPath: () => dir, getVersion: () => '2.0.0'},
     ipcMain:{handle: (_, fn) => {command = fn;}}, currentWindow: () => win, busy: () => false, updater});
   const cmd = (a, v) => command({sender:win.webContents, senderFrame:win.webContents.mainFrame}, a, v);
   assert.equal(checks, 1);
@@ -83,7 +83,7 @@ test('startup checks once, downloads automatically, clamps progress and rejects 
   assert.equal(downloads, 1);
   updater.emit('download-progress', {percent:101.5});
   assert.equal((await cmd('state')).percent, 100);
-  assert.equal((await cmd('state')).currentVersion, '1.2.0');
+  assert.equal((await cmd('state')).currentVersion, '2.0.0');
   await assert.rejects(command({sender:{}}, 'install'), /Unknown update caller/);
   updater.emit('update-downloaded');
   await Promise.resolve();
@@ -101,7 +101,7 @@ test('an installer error allows a later retry instead of permanently locking upd
   updater.downloadUpdate = async () => {};
   updater.quitAndInstall = () => {installs++; if (installs === 1) updater.emit('error', new Error('Installer locked'));};
   const win = {isDestroyed:() => false,webContents:{mainFrame:{},send(){}}};
-  registerUpdates({app:{getPath:() => dir,getVersion:() => '1.2.0'},ipcMain:{handle:(_, fn) => {command=fn;}},
+  registerUpdates({app:{getPath:() => dir,getVersion:() => '2.0.0'},ipcMain:{handle:(_, fn) => {command=fn;}},
     currentWindow:() => win,busy:() => false,updater});
   const cmd = action => command({sender:win.webContents,senderFrame:win.webContents.mainFrame},action);
   updater.emit('update-available',{version:'1.3.0'});

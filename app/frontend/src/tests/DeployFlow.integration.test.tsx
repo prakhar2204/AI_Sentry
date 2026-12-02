@@ -10,7 +10,7 @@ afterEach(() => vi.useRealTimers());
 it('signs in, confirms scope, reviews the plan, explicitly deploys, and polls readiness', async () => {
   const identity = { provider: 'aws', account: '123456789012', identity: 'arn:aws:iam::123456789012:user/test', region: 'us-east-1', profile: 'sentryphi-console' };
   const auth = vi.fn(async ({ action }) => ({ ok: true, result: action === 'check_cli'
-    ? { available: true, implemented: true, message: 'AWS CLI is ready' } : identity }));
+    ? { available: true, implemented: true, message: 'AWS CLI is ready' } : action === 'list_scopes' ? [] : identity }));
   const result = { deployment_id: 'sp-test', endpoint_url: '', resources: [], errors: [], message: 'Waiting for stack', status: 'running' };
   const backend = vi.fn(async ({ command, payload }) => {
     if (command === 'deploy:generate_plan') return { deployment_id: 'sp-test', provider: 'aws', region: payload.config.region,
@@ -23,9 +23,10 @@ it('signs in, confirms scope, reviews the plan, explicitly deploys, and polls re
   window.electronAPI = { cloudAuth: auth, runBackendCommand: backend, onCloudAuthProgress: () => () => {} } as any;
   render(<DeployFlowProvider><DeployFlowPage /></DeployFlowProvider>);
   fireEvent.click(screen.getByRole('button', { name: /Amazon Web Services/ }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with AWS (opens browser)' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in with AWS (opens browser)' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with AWS (opens browser)' }));
   await screen.findByText(identity.identity);
-  fireEvent.click(screen.getByLabelText('Use this account and region for deployment'));
+  fireEvent.click(screen.getByLabelText(/Use account .* for deployment/));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm account and continue' }));
   await screen.findByLabelText('Existing execution role ARN');
   fireEvent.change(screen.getByLabelText('Existing execution role ARN'), { target: { value: 'arn:aws:iam::123456789012:role/Inference' } });

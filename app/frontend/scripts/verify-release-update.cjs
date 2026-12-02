@@ -37,7 +37,7 @@ async function hash(file) {
   const root = path.resolve(__dirname, '../../../scan_artifacts');
   const cache = fs.mkdtempSync(path.join(root, 'update-verification-'));
   let attemptsToInstall = 0;
-  const adapter = {version:'1.1.0', name:'sentryphi-release-verification', isPackaged:true,
+  const adapter = {version:'1.2.0', name:'sentryphi-release-verification', isPackaged:true,
     appUpdateConfigPath:installedConfig, userDataPath:cache, baseCachePath:cache,
     whenReady:async () => {}, onQuit:() => {}, relaunch:() => {throw new Error('Unexpected relaunch');},
     quit:() => {throw new Error('Unexpected quit');}};
@@ -67,7 +67,7 @@ async function hash(file) {
       updater.once('update-downloaded', info => {clearTimeout(timeout);resolve(info);});
       updater.once('error', error => {clearTimeout(timeout);reject(error);});
     });
-    registerUpdates({app:{getPath:() => cache,getVersion:() => '1.1.0'},
+    registerUpdates({app:{getPath:() => cache,getVersion:() => '1.2.0'},
       ipcMain:{handle:(_, fn) => {command=fn;}}, currentWindow:() => win, busy:() => true, updater});
     const info = await ready;
     const event = {sender:win.webContents, senderFrame:win.webContents.mainFrame};
@@ -80,7 +80,7 @@ async function hash(file) {
     assert.equal(await hash(info.downloadedFile), metadata.files[0].sha512);
     await command(event, 'auto', false);
     assert.equal(updater.autoInstallOnAppQuit, false);
-    const evidence = {version,previousVersion:'1.1.0',status:'passed',
+    const evidence = {version,previousVersion:'1.2.0',status:'passed',
       checks:['release metadata/hash/size','bundled GitHub update config','startup check',
         'automatic real installer download','downloaded checksum','busy install guard','disable automatic install'],
       stages:[...new Set(states)],publicGitHubTest:false,installerExecuted:false,

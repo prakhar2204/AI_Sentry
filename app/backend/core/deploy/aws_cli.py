@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from .cloud_environment import run_external, resolve_cli
 
 
 class AwsCliError(RuntimeError):
@@ -16,23 +17,8 @@ class AwsCliError(RuntimeError):
 
 
 def isolated_aws_environment(profile: str) -> dict[str, str]:
-    if profile not in ('sentryphi-console', 'sentryphi-sso'):
-        raise ValueError('Select an app-managed AWS profile')
-    root = os.environ.get('SENTRYPHI_CLOUD_AUTH_ROOT')
-    if not root:
-        raise ValueError('Cloud configuration directory is missing; use the desktop sign-in flow')
-    env = dict(os.environ)
-    for key in list(env):
-        if re.match(r'^AWS_(ACCESS_KEY|SECRET|SESSION_TOKEN|SECURITY_TOKEN|ROLE_ARN|WEB_IDENTITY|CONTAINER_CREDENTIALS|ENDPOINT_URL|PROFILE|DEFAULT_PROFILE|CONFIG_FILE|SHARED_CREDENTIALS_FILE|LOGIN_CACHE)', key, re.I):
-            del env[key]
-    directory = Path(root) / 'aws'
-    env.update(HOME=str(directory / 'home'), USERPROFILE=str(directory / 'home'),
-               AWS_CONFIG_FILE=str(directory / 'config'),
-               AWS_SHARED_CREDENTIALS_FILE=str(directory / 'credentials'),
-               AWS_LOGIN_CACHE_DIRECTORY=str(directory / 'login-cache'),
-               AWS_PROFILE=profile, AWS_DEFAULT_PROFILE=profile, AWS_PAGER='',
-               AWS_CLI_AUTO_PROMPT='off', AWS_EC2_METADATA_DISABLED='true')
-    return env
+    from .cloud_environment import cloud_environment
+    return cloud_environment('aws', profile)
 
 
 class AwsCli:
@@ -47,15 +33,16 @@ class AwsCli:
             raise ValueError('Invalid AWS region')
         self.scope, self.region = scope, region
         self.env = isolated_aws_environment(scope.get('profile', ''))
-        self.run = run or subprocess.run
+        self.run = run or run_external
+        self.executable = resolve_cli('aws') if run is None else 'aws'
 
     def _invoke(self, args):
         try:
-            result = self.run(['aws', *args], env=self.env, capture_output=True, text=True,
+            result = self.run([self.executable, *args], env=self.env, capture_output=True, text=True,
                               encoding='utf-8', timeout=60, shell=False,
                               creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         except FileNotFoundError:
-            raise AwsCliError('CLI_MISSING', 'Install AWS CLI 2.32.0 or later and restart the app') from None
+            raise AwsCliError('CLI_MISSING', 'Use Install / repair AWS tools in the cloud connection screen') from None
         except subprocess.TimeoutExpired:
             raise AwsCliError('TIMEOUT', 'AWS CLI timed out. Refresh deployment status before retrying.') from None
         if result.returncode:
