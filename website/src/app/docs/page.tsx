@@ -19,7 +19,7 @@ const SECTIONS = [
   {
     title: 'Configuration',
     items: [
-      { title: 'Scan Depth Profiles', desc: 'Quick, Standard, and Deep scans: what each covers, estimated time, and API cost.', href: '/blog/scan-llm-security-vulnerabilities/#scan-workflow' },
+      { title: 'Scan Modes and Depth', desc: 'Choose Auto or Full Scan, scope the categories, and review the workload before starting.', href: '/blog/multi-layer-security-analysis/' },
       { title: 'Manifest Files', desc: 'Explore the example JSON manifest before preparing your own scan configuration.', href: 'https://github.com/prakhar2204/AI_Sentry/blob/prakhar/app/backend/example_manifest.json' },
       { title: 'Probe Categories', desc: 'Prompt injection, jailbreak resistance, data leakage, harmful output — what each category tests.', href: '/blog/owasp-llm-top-10-guide/' },
     ],
@@ -27,8 +27,8 @@ const SECTIONS = [
   {
     title: 'Security Analysis',
     items: [
-      { title: 'Multi-Layer Architecture', desc: 'How three independent analysis layers — probing, adversarial simulation, behavioral evaluation — work together.', href: '/#features' },
-      { title: 'Confidence Scoring', desc: 'The weighted formula behind confidence scores: cross-engine corroboration, attack success rate, probe diversity.', href: '/blog/scan-llm-security-vulnerabilities/#scan-results' },
+      { title: 'Multi-Layer Architecture', desc: 'How two scan engines collect evidence and combine matching findings without losing attribution.', href: '/blog/multi-layer-security-analysis/' },
+      { title: 'Confidence Scoring', desc: 'Understand severity weights, evidence confidence, corroboration and coverage limits.', href: '/blog/confidence-scoring/' },
       { title: 'OWASP LLM Top 10', desc: 'Coverage mapping: which OWASP categories Sentryɸ tests, which are partial, and which are advisory-only.', href: '/blog/owasp-llm-top-10-guide/' },
     ],
   },
@@ -36,7 +36,7 @@ const SECTIONS = [
     title: 'Deployment & Reports',
     items: [
       { title: 'Report Formats', desc: 'PDF for stakeholders, HTML for sharing, JSON for CI/CD integration. All include full findings and remediation.', href: '/blog/scan-llm-security-vulnerabilities/#scan-results' },
-      { title: 'Cloud Sign-In', desc: 'Read the project guide to connecting a cloud account for deployment.', href: 'https://github.com/prakhar2204/AI_Sentry/blob/prakhar/docs/CLOUD_SIGN_IN.md' },
+      { title: 'Cloud Sign-In', desc: 'Connect a cloud account, confirm its scope and resolve provider prerequisites before deploying.', href: '/blog/secure-cloud-deployment/#sign-in' },
       { title: 'Backend Reference', desc: 'Read the setup and usage notes in the backend documentation.', href: 'https://github.com/prakhar2204/AI_Sentry/blob/prakhar/app/backend/README.md' },
     ],
   },

@@ -73,3 +73,25 @@ website/milestone/
 tmp/
 output/
 .playwright-mcp/
+
+# Internal planning and handoff material (kept locally)
+/docs/
+/context/
+/.agents/
+/.codex/
+/.planning/
+/.taste-skill/
+website/.taste-skill/
+
+# Dependencies, build caches and local verification output
+node_modules/
+.next/
+*.tsbuildinfo
+coverage/
+npm-debug.log*
+/Microsoft/
+app/backend/t2_test_output/
+app/backend/t1_help.txt
+app/backend/test_out_help.txt
+app/backend/visual_test_report.html
+app/backend/visual_test_results.json

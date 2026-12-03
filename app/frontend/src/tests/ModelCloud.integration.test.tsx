@@ -22,6 +22,7 @@ function Harness() {
 it.each(['aws', 'azure', 'gcp'] as const)('%s: model comparison → edit costs → official sign-in → reviewed model plan → confirmed deploy', async provider => {
   const names = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud' };
   const identity = { provider, account: provider === 'gcp' ? 'test-project' : '12345678-1234-1234-1234-123456789abc', identity: 'person@example.test', region: 'test-region' };
+  let billingReady = false;
   const auth = vi.fn(async ({ action }) => ({ ok: true, result: action === 'check_cli'
     ? { available: true, implemented: true, message: 'Official CLI ready' } : action === 'list_scopes' ? [] : identity }));
   const backend = vi.fn(async ({ command, payload, edits }) => {
@@ -36,7 +37,11 @@ it.each(['aws', 'azure', 'gcp'] as const)('%s: model comparison → edit costs �
     if (command === 'deploy:generate_plan') return { deployment_id: 'sp-model-test', provider, region: payload.config.region,
       resources: [{ resource_type: 'Scanned model endpoint' }], security_notes: ['Upload the scanned model'],
       estimated_cost: { low_usd: 200, high_usd: 200 }, raw_config: payload.config };
-    if (command === 'deploy:dry_run') return { success: true, errors: [], warnings: [], message: 'Model and identity verified' };
+    if (command === 'deploy:dry_run') {
+      if (provider === 'gcp' && !billingReady) return { success:false, errors:[], warnings:[], message:'Plan saved; no resources created.',
+        requirements:[{code:'BILLING_REQUIRED',title:'Link an active billing account',message:'Google requires project billing.',url:'https://console.cloud.google.com/billing/linkedaccount?project=test-project'}] };
+      return { success: true, errors: [], warnings: [], message: 'Model and identity verified' };
+    }
     if (command === 'deploy:execute') return { deployment_id: 'sp-model-test', status: 'running', resources: [], errors: [], endpoint_url: '', message: 'Uploading the model' };
     throw new Error('Unexpected command: ' + command);
   });
@@ -59,6 +64,18 @@ it.each(['aws', 'azure', 'gcp'] as const)('%s: model comparison → edit costs �
   });
   expect(screen.queryByLabelText('Existing execution role ARN')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Validate Plan/ }));
+  if (provider === 'gcp') {
+    await screen.findByText('Complete cloud setup to continue');
+    expect(screen.queryByText('Deployment needs attention')).toBeNull();
+    expect(backend.mock.calls.some(([c]) => c.command === 'deploy:execute')).toBe(false);
+    fireEvent.click(screen.getByRole('button', {name:'Review saved plan'}));
+    await screen.findByText('Deployment Plan');
+    fireEvent.click(screen.getByRole('button', {name:/Validate Plan/}));
+    await screen.findByText('Complete cloud setup to continue');
+    billingReady = true;
+    fireEvent.click(screen.getByRole('button', {name:/completed setup/}));
+    expect(backend.mock.calls.filter(([c]) => c.command === 'deploy:generate_plan')).toHaveLength(1);
+  }
   await screen.findByText('Confirm Deployment');
   expect(screen.getByRole('button', { name: /Deploy Now/ })).toBeDisabled();
   expect(backend.mock.calls.some(([c]) => c.command === 'deploy:execute')).toBe(false);

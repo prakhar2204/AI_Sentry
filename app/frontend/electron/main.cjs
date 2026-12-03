@@ -67,6 +67,7 @@ function getCloudAuth(provider) {
   if (!cloudAuthMap.has(provider)) {
     const options = {
       onProgress: event => {
+        if (event.stage === 'validating') focusApplication();
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('cloud-auth:progress', event);
       },
     };
@@ -79,6 +80,9 @@ function focusApplication() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show(); mainWindow.focus();
+    mainWindow.moveTop?.();
+    mainWindow.webContents.focus?.();
+    if (mainWindow.isFocused && !mainWindow.isFocused()) mainWindow.flashFrame?.(true);
   }
 }
 ipcMain.handle('cloud-auth:command', async (_event, config) => {
@@ -90,7 +94,7 @@ ipcMain.handle('cloud-auth:command', async (_event, config) => {
         throw new Error('Finish active cloud work and sign out before installing provider tools.');
       await cloudInstaller.install(config.provider);
       focusApplication();
-      return { ok: true, result: await auth.check_cli() };
+      return { ok: true, result: await auth.check_cli({force:true}) };
     }
     if (cloudInstaller.active) throw new Error('Provider setup is running. Wait for it to finish.');
     if (!['check_cli', 'login', 'whoami', 'list_scopes', 'select_scope', 'logout', 'cancel', 'prepare_deployment'].includes(config?.action))
@@ -99,6 +103,7 @@ ipcMain.handle('cloud-auth:command', async (_event, config) => {
     if (config.action === 'login') focusApplication();
     return { ok: true, result: result ?? { cancelled: true } };
   } catch (error) {
+    if (config?.action === 'login' && _event.sender === mainWindow?.webContents && _event.senderFrame === mainWindow?.webContents.mainFrame) focusApplication();
     return { ok: false, code: error.code || 'AUTH_FAILED', message: error.message };
   }
 });

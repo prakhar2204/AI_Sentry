@@ -19,7 +19,6 @@ const orgJsonLd = {
   logo: `${site}/brand-mark.svg`,
   description:
     'Open-source LLM security platform for pre-deployment vulnerability assessment.',
-  foundingDate: '2026',
   sameAs: ['https://github.com/prakhar2204/AI_Sentry'],
 };
 

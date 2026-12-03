@@ -3768,14 +3768,11 @@ body {
   flex-direction: column;
   gap: 28px;
 }
-.deploy-flow__header { text-align: center; }
+.deploy-flow__header { text-align: left; }
 .deploy-flow__title {
   font-size: 28px;
   font-weight: 800;
-  background: linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 .deploy-flow__subtitle { font-size: 14px; color: var(--text-secondary); }
@@ -3813,6 +3810,11 @@ body {
   background: rgba(0,212,255,0.12);
   color: #00d4ff;
 }
+.deploy-flow__step--error .deploy-flow__step-dot { border-color: #ef4444; background: #ef444412; color: #ff8d8d; }
+.deploy-flow__panel--recovery { border-left: 3px solid #e7a75b; }
+.deploy-flow__panel--recovery .deploy-flow__panel-title { color: var(--text-primary); }
+.deploy-flow__panel--recovery .deploy-flow__actions { justify-content: flex-start; }
+.deploy-flow__panel--recovery .deploy-error__message { max-width: none; line-height: 1.7; }
 .deploy-flow__step--done .deploy-flow__step-dot {
   border-color: #10b981;
   background: rgba(16,185,129,0.12);
@@ -4069,12 +4071,11 @@ body {
 }
 .deploy-flow__btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .deploy-flow__btn--primary {
-  background: linear-gradient(135deg, #00d4ff, #7c3aed);
-  color: #fff;
+  background: #8ab8ff;
+  color: #101b2a;
 }
 .deploy-flow__btn--primary:hover:not(:disabled) {
-  filter: brightness(1.1);
-  box-shadow: 0 4px 16px rgba(0,212,255,0.3);
+  background: #a4c8ff;
 }
 .deploy-flow__btn--secondary {
   background: var(--bg-surface);
@@ -4091,12 +4092,22 @@ body {
   color: var(--text-primary);
 }
 .deploy-flow__btn--danger {
-  background: linear-gradient(135deg, #ef4444, #dc2626);
+  background: #b42332;
   color: #fff;
 }
 .deploy-flow__btn--danger:hover:not(:disabled) {
-  filter: brightness(1.1);
-  box-shadow: 0 4px 16px rgba(239,68,68,0.3);
+  background: #c93040;
+}
+.deploy-flow__btn:focus-visible { outline: 2px solid #8ab8ff; outline-offset: 3px; }
+.deploy-setup__item { padding: 20px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); }
+.deploy-setup__item h3 { font-size: 16px; color: var(--text-primary); margin-bottom: 10px; }
+.deploy-setup__item p { color: var(--text-secondary); font-size: 14px; line-height: 1.7; margin-bottom: 16px; }
+@media (max-width: 650px) {
+  .deploy-flow { padding: 24px 12px; }
+  .deploy-flow__panel { padding: 20px 16px; }
+  .deploy-flow__steps { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 12px; }
+  .deploy-flow__step { min-width: 64px; }
+  .deploy-flow__step-line { min-width: 12px; }
 }
 
 /* -----------------------------------------------------------
@@ -4105,12 +4116,10 @@ body {
 
 /* -- Provider Select Screen -- */
 .deploy-ps { display: flex; flex-direction: column; gap: 24px; }
-.deploy-ps__header { text-align: center; }
+.deploy-ps__header { text-align: left; }
 .deploy-ps__title {
   font-size: 28px; font-weight: 800;
-  background: linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%);
-  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-  background-clip: text; margin-bottom: 8px;
+  color: var(--text-primary); margin-bottom: 8px;
 }
 .deploy-ps__subtitle { font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
 
@@ -4157,8 +4166,8 @@ body {
 }
 .deploy-ps-card__rec-banner {
   position: absolute; top: -10px; left: 18px;
-  background: linear-gradient(90deg, #00d4ff, #7c3aed);
-  color: #fff; font-size: 10px; font-weight: 800;
+  background: #8ab8ff;
+  color: #101b2a; font-size: 10px; font-weight: 800;
   padding: 2px 10px; border-radius: 10px; letter-spacing: 0.04em;
 }
 .deploy-ps-card__icon { font-size: 26px; }
@@ -4320,7 +4329,7 @@ body {
 }
 .deploy-cfg__cost-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #10b981, #00d4ff);
+  background: #8ab8ff;
   border-radius: 3px; transition: width 0.4s ease;
 }
 .deploy-cfg__cost-mid { font-size: 22px; font-weight: 900; color: #00d4ff; text-align: center; }

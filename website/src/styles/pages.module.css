@@ -159,14 +159,21 @@
 
 .blogMeta {
   font-size: 14px;
-  color: var(--text-tertiary, #666);
+  color: var(--text-secondary);
   margin: 0;
 }
+
+.articleLinks { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 48px; }
+.articleLinks a { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+.blogBody table { width: 100%; border-collapse: collapse; margin: 24px 0; font-size: 16px; }
+.blogBody th, .blogBody td { text-align: left; padding: 12px; vertical-align: top; }
+.blogBody th { background: var(--bg-surface); color: var(--text-primary); }
+.blogBody pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 20px; background: var(--bg-surface); font-size: 15px; }
 
 .blogBody {
   font-size: 17px;
   line-height: 1.75;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .blogBody h2 {

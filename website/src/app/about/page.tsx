@@ -26,7 +26,7 @@ const VALUES = [
   },
   {
     title: 'Privacy by Architecture',
-    body: "We don't collect telemetry. We don't require accounts. We don't phone home. Scan data stays on your machine. API keys live in your OS keychain. Period.",
+    body: 'Scan reports stay on your machine, and scanning does not require a SentryPhi account. Remote model checks, update downloads and cloud operations contact the services you use. Provider sign-in is managed by official tools.',
   },
   {
     title: 'Open Source, Always',

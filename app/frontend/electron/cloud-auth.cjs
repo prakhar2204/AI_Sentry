@@ -35,6 +35,20 @@ function isolatedEnvironment(provider, root, parent = process.env, profile = 'se
   return env;
 }
 function classify(stderr, login) {
+  const aad = stderr.match(/AADSTS\d+/i)?.[0]?.toUpperCase();
+  if (/no subscriptions|no subscription|doesn't have any subscriptions/i.test(stderr))
+    return fail('NO_SUBSCRIPTION', 'Azure sign-in completed, but this identity has no accessible subscription. Select the correct tenant or activate a subscription in the Azure portal.');
+  if (aad) {
+    const reason = ({AADSTS50020:'This account is not a member of the selected Azure tenant. Choose another tenant or ask its administrator for access.',
+      AADSTS50076:'Your organization requires multifactor authentication. Complete the browser prompts.',
+      AADSTS53003:'Your organization’s Conditional Access policy blocked this sign-in. Ask its administrator which sign-in method is allowed.',
+      AADSTS65001:'Your organization requires consent for Azure CLI. Ask its administrator to approve access.',
+      AADSTS700016:'Azure rejected the client application for this tenant. Check the tenant and update the official CLI.',
+      AADSTS9002332:'This account type is not supported by the selected tenant. Use the Azure account associated with your subscription.'})[aad];
+    return fail('AZURE_IDENTITY_ERROR', (reason || 'Azure rejected this sign-in. Use this reference with your tenant administrator or try another-device sign-in.') + ' Reference: ' + aad + '.');
+  }
+  if (/authentication_canceled|user.cancel|consent.*denied|access_denied/i.test(stderr)) return fail('LOGIN_CANCELLED', 'The provider sign-in or consent was cancelled. Retry and complete the browser prompts.');
+  if (/certificate|CERTIFICATE_VERIFY_FAILED|proxy|connection.*(failed|refused)|unable to resolve|NameResolution/i.test(stderr)) return fail('PROVIDER_NETWORK', 'The provider CLI could not reach its sign-in service. Check your network, proxy and trusted certificates.');
   if (/SignInLocalDevelopmentAccess|signin:.*(Create|OAuth)|signin:AuthorizeOAuth2Access/i.test(stderr))
     return fail('MISSING_POLICY', 'Ask your AWS administrator to grant SignInLocalDevelopmentAccess to the identity you use to sign in.');
   if (/expired|invalid_grant|reauth|ExpiredToken|InvalidClientTokenId|please run.*login|not logged in/i.test(stderr))
@@ -54,6 +68,7 @@ class CloudAuth {
     this.onProgress = options.onProgress || (() => {});
     this.profile = 'sentryphi-console'; this.region = INFO[provider].region;
     this.scope = null; this.identity = null; this.active = null; this.children = new Set();
+    this.cliCache = null; this.cliCheck = null;
   }
   env() { return isolatedEnvironment(this.provider, this.root, this.options.env || process.env, this.profile); }
   executable() {
@@ -120,6 +135,15 @@ class CloudAuth {
       });
       child.stderr.on('data', data => { stderr = (stderr + data.toString()).slice(-16384); });
       child.on('error', err => finish(fail(err.code === 'ENOENT' || /ENOENT/.test(err.message) ? 'CLI_MISSING' : 'CLI_START_FAILED', 'The provider CLI could not start. Use Install / repair tools, then check again.')));
+      child.once('exit', code => {
+        // Login output is deliberately discarded. A browser launched by a CLI
+        // can inherit its pipe handles, delaying `close` after the CLI exited.
+        // The successful process exit is sufficient; whoami still verifies it.
+        if (login && code === 0 && !done) {
+          finish(null, '');
+          child.stdout.destroy?.(); child.stderr.destroy?.();
+        }
+      });
       child.on('close', code => {
         if (done) return;
         if (code !== 0) { finish(classify(stderr, login)); return; }
@@ -129,10 +153,19 @@ class CloudAuth {
       });
     });
   }
-  async check_cli() {
+  async check_cli({ force = false } = {}) {
+    if (this.cliCheck) return this.cliCheck;
+    if (!force && this.cliCache && Date.now() - this.cliCache.time < 120000) {
+      try { if (this.executable() === this.cliCache.value.executable_path) return this.cliCache.value; } catch { this.cliCache = null; }
+    }
+    this.cliCheck = this.inspect_cli();
+    try { const result = await this.cliCheck; if (result.available) this.cliCache = {time:Date.now(),value:result}; else this.cliCache = null; return result; }
+    finally { this.cliCheck = null; }
+  }
+  async inspect_cli() {
     const info = { provider: this.provider, implemented: true, can_install: this.platform === 'win32', ...INFO[this.provider] };
     try {
-      const raw = await this.run(this.provider === 'azure' ? ['version', '--output', 'json'] : this.provider === 'gcp' ? ['version', '--format=json'] : ['--version']);
+      const raw = await this.run(this.provider === 'azure' ? ['version', '--output', 'json'] : this.provider === 'gcp' ? ['version', '--format=json'] : ['--version'], {timeoutMs:20000});
       const version = this.provider === 'aws' ? raw.match(/aws-cli\/(\d+\.\d+\.\d+)/)?.[1]
         : JSON.parse(raw)[this.provider === 'azure' ? 'azure-cli' : 'Google Cloud SDK'];
       if (!version) throw fail('CLI_OLD', 'The CLI version could not be identified. Install the current official release.');
@@ -153,12 +186,15 @@ class CloudAuth {
     this.scope = null; this.identity = null;
     const controller = new AbortController(); this.active = controller;
     const timer = setTimeout(() => controller.abort(fail('TIMEOUT', 'Sign-in timed out. Close the old browser tab and retry.')), this.options.timeoutMs || 300000);
+    let browserStarted = false;
     try {
       const status = await this.check_cli();
       if (!status.available) throw fail(status.code, status.message);
       this.clearCache(); this.prepare();
       this.progress('browser', options.remote ? 'Complete sign-in in the official CLI terminal. The app will return after verification.' : 'Sign in on the provider page in your system browser. This window will return after verification.');
+      browserStarted = true;
       await this.startLogin(options);
+      browserStarted = false;
       this.progress('validating', 'Sign-in completed. Verifying your cloud identity and available accounts…');
       this.identity = await this.whoami();
       this.progress('verified', 'Identity verified. Choose and confirm the deployment account.');
@@ -166,6 +202,9 @@ class CloudAuth {
     } catch (error) {
       this.scope = null; this.identity = null;
       try { this.clearCache(); } catch { /* normal exit retries cleanup */ }
+      if (error.code === 'TIMEOUT' && browserStarted && !options.remote && this.provider === 'aws') {
+        throw fail('BROWSER_CALLBACK_TIMEOUT', 'AWS CLI did not finish the browser sign-in. If you already approved it, the browser callback or provider response may be blocked. Close the old login tab and use official CLI recovery below; no reinstall is needed.');
+      }
       throw error;
     } finally { clearTimeout(timer); this.active = null; }
   }
@@ -242,7 +281,7 @@ class AzureCloudAuth extends CloudAuth {
     return { ready: true, message: 'Azure ML deployment extension is installed for this session.' };
   }
   async startLogin(options) {
-    const args = ['login', '--output', 'none'];
+    const args = ['login', '--allow-no-subscriptions', '--output', 'none'];
     if (options.remote) args.push('--use-device-code');
     if (options.tenant) {
       if (!/^[a-zA-Z0-9.-]{1,128}$/.test(options.tenant)) throw fail('INVALID_SCOPE', 'Enter a valid Azure tenant ID or domain.');
@@ -253,7 +292,7 @@ class AzureCloudAuth extends CloudAuth {
   async list_scopes() {
     const values = await this.run(['account', 'list', '--all', '--output', 'json'], { json: true });
     if (!Array.isArray(values)) throw fail('INVALID_RESPONSE', 'Azure subscriptions could not be read.');
-    return values.filter(v => v.state === 'Enabled').map(v => ({ id: v.id, name: v.name, tenant: v.tenantId }));
+    return values.filter(v => v.state === 'Enabled' && !/tenant level account/i.test(v.name || '')).map(v => ({ id: v.id, name: v.name, tenant: v.tenantId }));
   }
   async whoami({ account } = {}) {
     const args = ['account', 'show', '--output', 'json'];
@@ -263,6 +302,11 @@ class AzureCloudAuth extends CloudAuth {
     }
     const value = await this.run(args, { json: true });
     if (!/^[\da-f-]{36}$/i.test(value.id || '') || !value.user?.name || value.state !== 'Enabled') throw fail('NO_SUBSCRIPTION', 'No enabled Azure subscription is available for this login.');
+    if (/tenant level account/i.test(value.name || '')) {
+      if (account) throw fail('NO_SUBSCRIPTION', 'Choose an enabled Azure subscription, not a tenant-only account.');
+      return {provider:'azure',account:'',identity:value.user.name,tenant:value.tenantId,region:this.region,
+        notice:'Signed in successfully. This tenant has no accessible subscription. Add a subscription or enter an existing subscription ID before deployment.'};
+    }
     // account show reads cached metadata; ARM proves that the session works.
     await this.run(['rest', '--method', 'get', '--url', 'https://management.azure.com/subscriptions/' + value.id + '?api-version=2020-01-01', '--output', 'none']);
     return { provider: 'azure', account: value.id, identity: value.user.name, tenant: value.tenantId, region: this.region };

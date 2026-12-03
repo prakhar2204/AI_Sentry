@@ -7,6 +7,10 @@ const names: Record<string, string> = {
   privacy: 'Privacy', terms: 'Terms',
   'owasp-llm-top-10-guide': 'OWASP LLM Top 10',
   'scan-llm-security-vulnerabilities': 'Scanning an LLM',
+  'multi-layer-security-analysis': 'Multi-engine scanning',
+  'confidence-scoring': 'Confidence scores',
+  'prompt-injection-defenses': 'Prompt injection',
+  'secure-cloud-deployment': 'Cloud deployment',
 };
 
 export function Breadcrumbs() {

@@ -18,8 +18,13 @@ if(electronApp) electronApp.setPath('userData',fs.mkdtempSync(path.resolve(__dir
       const Auth={aws:AwsCloudAuth,azure:AzureCloudAuth,gcp:GcpCloudAuth}[provider];
       const auth=new Auth(root);
       try {
+        const started=performance.now();
         let status=await auth.check_cli();
+        const firstCheckMs=Math.round(performance.now()-started);
         if(!status.available && process.argv.includes('--install')) { await installer.install(provider); status=await auth.check_cli(); }
+        const repeatStarted=performance.now();
+        await auth.check_cli();
+        status={...status,firstCheckMs,cachedCheckMs:Math.round(performance.now()-repeatStarted)};
         results.push(status); console.log(JSON.stringify(status));
         if(!status.available) process.exitCode=1;
       } finally { auth.dispose(); }

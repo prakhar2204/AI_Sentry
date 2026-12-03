@@ -10,7 +10,7 @@ export const metadata = pageMetadata(
 const POSTS = [
   {
     title: 'How to Scan Your LLM for Security Vulnerabilities Before Deployment',
-    excerpt: 'Most teams ship AI models without meaningful adversarial testing. We break down the five vulnerability categories every production LLM should be scanned for — and what happens when you skip them.',
+    excerpt: 'Choose a model, define the scan scope, inspect findings and plan a repeatable security review before deployment.',
     date: 'November 2026',
     category: 'Security Fundamentals',
     readTime: '10 min read',
@@ -25,36 +25,36 @@ const POSTS = [
     href: '/blog/owasp-llm-top-10-guide/',
   },
   {
-    title: "Multi-Layer Security Analysis: Why One Scanner Isn't Enough",
-    excerpt: "Probe-based testing finds different vulnerabilities than adversarial simulation or behavioral evaluation. Here's how running all three produces higher-confidence findings with lower false-positive rates.",
-    date: 'Coming soon',
+    title: 'Why use two scan engines?',
+    excerpt: 'Understand Auto and Full scans, how matching evidence is combined, and what multiple engines can and cannot establish.',
+    date: 'December 2026',
     category: 'Architecture',
-    readTime: '10 min read',
-    href: null,
+    readTime: '4 min read',
+    href: '/blog/multi-layer-security-analysis/',
   },
   {
-    title: 'Explainable AI Security: How Sentryφ Computes Confidence Scores',
-    excerpt: "Black-box risk scores create more confusion than clarity. We explain the weighted formula behind Sentryφ's dual-axis scoring — and why separation of severity and confidence matters.",
-    date: 'Coming soon',
+    title: 'What confidence scores mean',
+    excerpt: 'See how severity weights, evidence heuristics and coverage contribute to a report, with a worked scoring example.',
+    date: 'December 2026',
     category: 'Deep Dive',
     readTime: '4 min read',
-    href: null,
+    href: '/blog/confidence-scoring/',
   },
   {
-    title: 'Prompt Injection in 2026: Attack Vectors and Defense Strategies',
-    excerpt: 'From simple instruction overrides to multi-turn extraction attacks — the prompt injection landscape has evolved. We catalog current attack patterns and review effective defense layers.',
-    date: 'Coming soon',
+    title: 'Review prompt injection risks',
+    excerpt: 'Trace untrusted inputs, build harmless test fixtures and check the permissions and application boundaries around a model.',
+    date: 'December 2026',
     category: 'Research',
-    readTime: '11 min read',
-    href: null,
+    readTime: '4 min read',
+    href: '/blog/prompt-injection-defenses/',
   },
   {
-    title: 'From Scan to Deploy: Securing LLMs on AWS, Azure, and GCP',
-    excerpt: "After scanning, what next? We walk through Sentryφ's Deployment Advisor — from risk-based guardrail configuration to one-click provisioning on all three major cloud providers.",
-    date: 'Coming soon',
+    title: 'From scan to cloud deployment',
+    excerpt: 'Review serving settings, estimated costs, official cloud sign-in and the prerequisites for AWS, Azure and Google Cloud.',
+    date: 'December 2026',
     category: 'Deployment',
-    readTime: '9 min read',
-    href: null,
+    readTime: '4 min read',
+    href: '/blog/secure-cloud-deployment/',
   },
 ];
 
@@ -73,22 +73,16 @@ export default function BlogPage() {
 
         <div className={s.cardGridWide}>
           {POSTS.map((post) => {
-            const Tag = post.href ? 'a' : 'div';
             return (
-              <Tag
+              <a
                 key={post.title}
-                {...(post.href ? { href: post.href } : {})}
+                href={post.href}
                 className={s.hoverCardLg}
-                style={{ display: 'flex', flexDirection: 'column', opacity: post.href ? 1 : 0.6 }}
+                style={{ display: 'flex', flexDirection: 'column' }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
                   <span className={s.categoryTag}>{post.category}</span>
                   <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{post.readTime}</span>
-                  {!post.href && (
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: 'auto', fontStyle: 'italic' }}>
-                      Coming soon
-                    </span>
-                  )}
                 </div>
                 <h2 style={{
                   fontSize: '17px', fontWeight: 600,
@@ -106,13 +100,11 @@ export default function BlogPage() {
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                 }}>
                   <span>{post.date}</span>
-                  {post.href && (
                     <span style={{ color: 'var(--accent)', fontSize: '13px', fontWeight: 600 }}>
                       Read article →
                     </span>
-                  )}
                 </div>
-              </Tag>
+              </a>
             );
           })}
         </div>

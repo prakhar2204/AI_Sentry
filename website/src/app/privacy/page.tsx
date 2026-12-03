@@ -36,20 +36,20 @@ export default function PrivacyPage() {
           color: 'var(--text-primary)', marginBottom: '8px',
         }}>Privacy Policy</h1>
         <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '48px' }}>
-          Last updated November 2026
+          Last updated December 3, 2026
         </p>
 
         <div style={sectionStyle}>
           <h2 style={h2Style}>1. Desktop Application</h2>
           <p style={pStyle}>
-            <strong style={{ color: 'var(--text-primary)' }}>None.</strong> Sentryɸ does not collect personal information, usage analytics, telemetry data, or any other user data. The application runs entirely on your local machine.
+            Sentryɸ runs on your machine and does not require a SentryPhi account. Scan reports are not sent to a SentryPhi telemetry service. Network access is used for remote model requests, downloads, update checks and cloud operations when those features are used.
           </p>
         </div>
 
         <div style={sectionStyle}>
           <h2 style={h2Style}>2. Local Processing</h2>
-          <p style={pStyle}>All scan data — including target URLs, API keys, scan results, vulnerability findings, and generated reports — is processed and stored locally on your machine. No data is transmitted to Sentryɸ servers or any third party.</p>
-          <div style={{ ...liStyle }}>• API keys are stored in your operating system&apos;s native keychain (Windows Credential Manager or Linux Secret Service)</div>
+          <p style={pStyle}>Scan orchestration and report generation take place locally. Remote scans send requests to the selected model endpoint. Cloud deployment sends the model artifact and configuration to the selected provider. Reports can contain model responses and other sensitive evidence; review them before sharing.</p>
+          <div style={{ ...liStyle }}>• API credentials are supplied to the selected endpoint for authenticated requests. Cloud CLI tools manage their own authentication caches in isolated provider configuration.</div>
           <div style={{ ...liStyle }}>• Scan reports are saved to the output directory you specify</div>
           <div style={{ ...liStyle }}>• No cookies are set by the desktop application</div>
         </div>
@@ -62,6 +62,7 @@ export default function PrivacyPage() {
         <div style={sectionStyle}>
           <h2 style={h2Style}>4. Third-Party API Interactions</h2>
           <p style={pStyle}>When you run a scan against a remote API endpoint, Sentryɸ sends adversarial probes directly to the target model&apos;s API. These requests may be logged by the model provider (e.g., OpenAI, Anthropic, Azure) according to their own privacy policies. You are responsible for ensuring this is acceptable under your agreements with those providers.</p>
+          <p style={pStyle}>The website checks GitHub for the latest installer when you click the Windows download button. GitHub, cloud providers and download services receive the network requests needed for their features. Official provider tools may retain authentication state on your device until it expires or you sign out.</p>
         </div>
 
         <div style={sectionStyle}>

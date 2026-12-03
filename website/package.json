@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:releases": "node --test scripts/releases.test.mjs"
   },
   "dependencies": {
     "@netlify/plugin-nextjs": "^5.16.1",

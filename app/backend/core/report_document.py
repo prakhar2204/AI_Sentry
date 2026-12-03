@@ -1,7 +1,7 @@
 """Offline document exports with the same evidence and scope as the PDF."""
 from html import escape
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 LIMITS = ("Risk is an indicator score, not a probability of compromise. Confidence describes "
           "the strength of finding evidence, not model safety. Automated indicators need human "
           "review. No findings is not proof of safety; categories outside the scope were not assessed.")

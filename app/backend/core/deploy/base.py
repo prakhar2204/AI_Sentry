@@ -110,6 +110,7 @@ class DryRunResult:
     errors:  list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     message: str = ""
+    requirements: list[dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -117,6 +118,7 @@ class DryRunResult:
             "errors":   self.errors,
             "warnings": self.warnings,
             "message":  self.message,
+            "requirements": self.requirements,
         }
 
 

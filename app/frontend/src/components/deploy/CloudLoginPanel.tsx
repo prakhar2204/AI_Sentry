@@ -18,6 +18,7 @@ export function CloudLoginPanel({ provider, initialRegion, onConfirmed, onBack }
   const [installing, setInstalling] = useState(false);
   const [message, setMessage] = useState('Checking official sign-in tools…');
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [remote, setRemote] = useState(false);
   const [mode, setMode] = useState<'console' | 'sso'>('console');
@@ -27,9 +28,9 @@ export function CloudLoginPanel({ provider, initialRegion, onConfirmed, onBack }
   const pendingLogin = useRef(false);
   const attempt = useRef(0);
 
-  async function checkTools() {
+  async function checkTools(force = false) {
     setChecking(true); setError('');
-    try { const result = await auth.check_cli(); if (mounted.current) { setCli(result); setMessage(result.message); } }
+    try { const result = await auth.check_cli(force); if (mounted.current) { setCli(result); setMessage(result.message); } }
     catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : String(e)); }
     finally { if (mounted.current) setChecking(false); }
   }
@@ -50,18 +51,18 @@ export function CloudLoginPanel({ provider, initialRegion, onConfirmed, onBack }
     return () => { mounted.current = false; attempt.current++; unsubscribe?.(); if (pendingLogin.current) void auth.cancel().catch(() => {}); };
   }, [auth, provider]);
 
-  async function login() {
+  async function login(recovery = remote) {
     const id = ++attempt.current;
-    setBusy(true); setError(''); setIdentity(null); setConfirmed(false); pendingLogin.current = true;
+    setBusy(true); setError(''); setErrorCode(''); setIdentity(null); setConfirmed(false); pendingLogin.current = true;
     try {
-      const result = await auth.login({ region, mode, remote, ...sso, tenant });
+      const result = await auth.login({ region, mode, remote: recovery, ...sso, tenant });
       if (!mounted.current || id !== attempt.current) return;
       setIdentity(result); setAccount(result.account);
       try {
         const choices = await auth.list_scopes();
         if (mounted.current && id === attempt.current) setScopes(choices);
       } catch { if (mounted.current) setMessage('Signed in. Enter your subscription or project ID if it is not listed; access is checked before confirmation.'); }
-    } catch (e) { if (mounted.current && id === attempt.current) setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { if (mounted.current && id === attempt.current) { setError(e instanceof Error ? e.message : String(e)); setErrorCode((e as {code?:string})?.code || ''); } }
     finally { pendingLogin.current = false; if (mounted.current && id === attempt.current) setBusy(false); }
   }
   async function confirmScope() {
@@ -100,12 +101,16 @@ export function CloudLoginPanel({ provider, initialRegion, onConfirmed, onBack }
     <p className="deploy-flow__panel-desc">Sign in on the official {label} website in your system browser. After verification, SentryPhi returns to the foreground with your account ready to review.</p>
     <div className="cloud-connect__status" role="status" aria-live="polite">{message}</div>
     {error && <p role="alert" className="deploy-error__message">{error}</p>}
+    {!busy && errorCode === 'BROWSER_CALLBACK_TIMEOUT' && <div className="cloud-connect__status">
+      <p>Recovery uses the official AWS CLI terminal. Open the link it displays, approve AWS access, then paste the returned code into that terminal only. SentryPhi will verify your account and return here.</p>
+      <button className="deploy-flow__btn deploy-flow__btn--secondary" onClick={()=>{setRemote(true);void login(true);}}>Use official CLI recovery</button>
+    </div>}
     {!identity && <>
       <div className="cloud-connect__tools">
         <span>{checking ? 'Checking provider tools…' : cli?.available ? 'Provider CLI ' + cli.version : 'Provider CLI setup required'}</span>
         {cli?.can_install && !cli.available && <button className="deploy-flow__btn deploy-flow__btn--primary" disabled={busy || checking} onClick={installTools}>{installing ? 'Setting up tools…' : 'Install / repair ' + label + ' tools'}</button>}
         {cli?.install_url && !cli.available && <button className="deploy-flow__btn deploy-flow__btn--ghost" onClick={() => window.electronAPI?.openExternal?.(cli.install_url!)}>Official installation guide</button>}
-        <button className="deploy-flow__btn deploy-flow__btn--ghost" disabled={checking || busy} onClick={checkTools}>Check again</button>
+        <button className="deploy-flow__btn deploy-flow__btn--ghost" disabled={checking || busy} onClick={() => checkTools(true)}>Check again</button>
       </div>
       {cli && !cli.available && <p>{cli.can_install ? 'Set up the official provider tools once. SentryPhi downloads the provider installer, verifies its signature and checks the installation automatically. Windows may ask for installation permission. Setup needs internet access and disk space; no cloud account is accessed.' : 'Use the official installation guide for your operating system, then select Check again.'}</p>}
       {cli?.available && cli.executable_path && <small className="cloud-connect__tool-path">Detected: {cli.executable_path}</small>}
@@ -128,7 +133,7 @@ export function CloudLoginPanel({ provider, initialRegion, onConfirmed, onBack }
         <label className="cloud-connect__check"><input type="checkbox" checked={remote} disabled={busy} onChange={e => setRemote(e.target.checked)} /> Use another-device sign-in in an official CLI terminal (Windows)</label>
       </details>
       <div className="deploy-flow__actions">
-        <button id="cloud-login" className="deploy-flow__btn deploy-flow__btn--primary" disabled={busy || checking || !cli?.available} onClick={login}>
+        <button id="cloud-login" className="deploy-flow__btn deploy-flow__btn--primary" disabled={busy || checking || !cli?.available} onClick={()=>void login()}>
           {installing ? 'Preparing provider tools…' : busy ? 'Waiting for sign-in…' : 'Sign in with ' + label + ' (opens browser)'}
         </button>
         {busy && pendingLogin.current && <button id="cloud-login-cancel" className="deploy-flow__btn deploy-flow__btn--ghost" onClick={() => void auth.cancel().catch(e => setError(String(e)))}>Cancel sign-in</button>}
@@ -136,6 +141,9 @@ export function CloudLoginPanel({ provider, initialRegion, onConfirmed, onBack }
       {busy && !installing && <p>Complete the browser prompts. Closing the browser does not cancel the attempt; use Cancel sign-in here. Sign-in times out after five minutes.</p>}
     </>}
     {identity && <>
+      {identity.notice && <div className="cloud-connect__status" role="status">{identity.notice}
+        {provider === 'azure' && <button className="deploy-flow__btn deploy-flow__btn--secondary" onClick={()=>window.electronAPI?.openExternal?.('https://portal.azure.com/#view/Microsoft_Azure_Billing/SubscriptionsBlade')}>Open Azure subscriptions</button>}
+      </div>}
       <div className="cloud-connect__identity">
         <div><span>Signed-in identity</span><strong>{identity.identity}</strong></div>
         <div><span>Provider</span><strong>{label}</strong></div>

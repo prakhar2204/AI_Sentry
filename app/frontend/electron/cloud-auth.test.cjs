@@ -15,6 +15,7 @@ function fixture(provider = 'aws', handler = () => undefined, options = {}) {
     queueMicrotask(() => {
       const result = handler(args, exe) || {};
       if (result.hang) return;
+      if (result.exitedWithOpenPipes) { child.emit('exit',0); return; }
       if (result.missing) { child.emit('error', new Error('ENOENT')); return; }
       let output = '';
       if (args[0] === '--version') output = 'aws-cli/2.32.0 Python/3.13';
@@ -62,7 +63,7 @@ for (const provider of ['aws', 'azure', 'gcp']) {
   });
   test(provider + ': total timeout and cancellation settle login without leaking output', async () => {
     const timeout = fixture(provider, args => args.includes('login') ? { hang: true } : undefined, { timeoutMs: 15 });
-    await assert.rejects(timeout.auth.login(), { code: 'TIMEOUT' });
+    await assert.rejects(timeout.auth.login(), { code: provider === 'aws' ? 'BROWSER_CALLBACK_TIMEOUT' : 'TIMEOUT' });
     assert.equal(timeout.auth.active, null); assert.ok(timeout.killed.length);
     const cancelled = fixture(provider, args => args.includes('login') ? { hang: true } : undefined);
     const pending = cancelled.auth.login();
@@ -103,6 +104,50 @@ test('provider errors are classified without secrets', async () => {
     const { auth } = fixture('aws', args => args[0] === 'login' ? { code: 1, stderr } : undefined);
     await assert.rejects(auth.login(), e => e.code === code && !e.message.includes('SENTINEL'));
   }
+});
+
+test('CLI checks coalesce, cache success and support a forced refresh', async () => {
+  const { auth, calls } = fixture();
+  const statuses = await Promise.all([auth.check_cli(), auth.check_cli(), auth.check_cli()]);
+  assert.ok(statuses.every(s => s.available));
+  assert.equal(calls.length, 1);
+  await auth.check_cli(); assert.equal(calls.length, 1);
+  await auth.check_cli({force:true}); assert.equal(calls.length, 2);
+  auth.cliCache.time -= 120001;
+  await auth.check_cli(); assert.equal(calls.length, 3);
+  await auth.login();
+  assert.equal(calls.filter(c => c.args[0] === '--version').length, 3);
+  assert.ok(calls.some(c => c.args[0] === 'sts'));
+});
+
+test('successful login exits do not wait for browser-inherited pipe handles', async () => {
+  const {auth,calls} = fixture('aws',args => args[0] === 'login' ? {exitedWithOpenPipes:true} : undefined,{timeoutMs:1000});
+  const identity=await auth.login();
+  assert.equal(identity.account,AWS.Account);
+  assert.ok(calls.some(c=>c.args[0]==='sts'));
+});
+
+test('Azure reports provider error references without exposing provider output', async () => {
+  for (const [stderr, code] of [['AADSTS53003 TOKEN_SENTINEL user@example.test', 'AZURE_IDENTITY_ERROR'],
+    ['No subscriptions found for TOKEN_SENTINEL', 'NO_SUBSCRIPTION'],
+    ['CERTIFICATE_VERIFY_FAILED TOKEN_SENTINEL', 'PROVIDER_NETWORK']]) {
+    const {auth} = fixture('azure', args => args[0] === 'login' ? {code:1, stderr} : undefined);
+    await assert.rejects(auth.login(), e => e.code === code && !e.message.includes('SENTINEL') && !e.message.includes('user@example.test'));
+  }
+});
+
+test('Azure tenant-only sign-in succeeds but cannot confirm a deployment subscription', async () => {
+  const tenant = {id:SUB, name:'N/A(tenant level account)', state:'Enabled', tenantId:SUB, user:{name:'user@example.test'}};
+  const {auth,calls} = fixture('azure', args => {
+    if (args[0] === 'account') return {output:JSON.stringify(args[1] === 'list' ? [tenant] : tenant)};
+  });
+  const identity = await auth.login();
+  assert.equal(identity.account, '');
+  assert.match(identity.notice, /no accessible subscription/);
+  assert.deepEqual(await auth.list_scopes(), []);
+  await assert.rejects(auth.select_scope({...identity,account:SUB}), {code:'NO_SUBSCRIPTION'});
+  assert.ok(calls.find(c => c.args[0] === 'login').args.includes('--allow-no-subscriptions'));
+  assert.ok(!calls.some(c => c.args[0] === 'rest'));
 });
 test('SSO inputs are validated and configure only the dedicated profile', async () => {
   const { auth, calls } = fixture();

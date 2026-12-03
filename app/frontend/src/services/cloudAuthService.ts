@@ -7,6 +7,7 @@ export interface CloudIdentity {
   region: string;
   profile?: string;
   tenant?: string;
+  notice?: string;
 }
 export interface CloudScope { id: string; name: string; tenant?: string; }
 export interface CliStatus {
@@ -32,7 +33,7 @@ export interface LoginOptions {
   tenant?: string;
 }
 export interface CloudAuth {
-  check_cli(): Promise<CliStatus>;
+  check_cli(force?: boolean): Promise<CliStatus>;
   install_cli(): Promise<CliStatus>;
   login(options: LoginOptions): Promise<CloudIdentity>;
   whoami(region: string): Promise<CloudIdentity>;
@@ -47,11 +48,11 @@ export function cloudAuth(provider: CloudProvider): CloudAuth {
   async function invoke<T>(action: string, options: unknown = {}): Promise<T> {
     if (!window.electronAPI?.cloudAuth) throw new Error('Cloud sign-in requires the desktop app');
     const response = await window.electronAPI.cloudAuth({ provider, action, options });
-    if (!response.ok) throw new Error(response.message || 'Cloud authentication failed');
+    if (!response.ok) throw Object.assign(new Error(response.message || 'Cloud authentication failed'), {code:response.code});
     return response.result as T;
   }
   return {
-    check_cli: () => invoke('check_cli'),
+    check_cli: force => invoke('check_cli', force ? {force:true} : {}),
     install_cli: () => invoke('install_cli'),
     login: options => invoke('login', options),
     whoami: region => invoke('whoami', { region }),

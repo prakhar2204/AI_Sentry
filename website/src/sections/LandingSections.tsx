@@ -193,7 +193,7 @@ const FEATURES = [
   {
     icon: '⊘',
     title: 'Privacy by Architecture',
-    body: 'API keys in OS keychain only. Probe content encrypted at rest. Local model scans are fully air-gapped. Zero telemetry by default.',
+    body: 'Reports stay on your machine. Remote scans contact your chosen endpoint, and cloud sign-in uses official provider tools. Review local reports before sharing them.',
     tag: 'ZERO TRUST',
   },
 ];
@@ -565,72 +565,6 @@ export function OwaspSection() {
 }
 
 /* ════════════════════════════════════════════════
-   FUTURE SCOPE
-   ════════════════════════════════════════════════ */
-const ROADMAP = [
-  {
-    version: 'v1.0 — Foundation',
-    date: 'Released October 2026',
-    items: [
-      'Multi-layer security analysis orchestration',
-      'Unified VulnerabilityFinding schema v1.0',
-      'Explainable dual-axis confidence scoring',
-      'AWS one-click deployment with guardrail configuration',
-      'Report export: PDF, HTML, JSON',
-    ],
-  },
-  {
-    version: 'v1.5 — Developer Workflow',
-    date: 'Target: Q1 2027',
-    items: [
-      'CLI interface for terminal-first developers',
-      'GitHub Actions integration for CI/CD pipelines',
-      'Azure + GCP one-click deployment',
-      'Scan comparison and regression detection',
-    ],
-  },
-  {
-    version: 'v2.0 — Platform',
-    date: 'Target: Q3 2027',
-    items: [
-      'Team collaboration and shared dashboards',
-      'Native GitHub App for automated scanning',
-      'Model version tracking and regression history',
-      'Multi-modal scanning for vision-language models',
-    ],
-  },
-];
-
-export function FutureSection() {
-  return (
-    <section className={s.future} id="roadmap">
-      <div className={s.futureInner}>
-        <div className={`${s.sectionHeader} animate-in`}>
-          <span className={s.sectionLabel}>Roadmap</span>
-          <h2 className={s.sectionTitle}>What comes next.</h2>
-          <p className={s.sectionSub}>
-            Active development. Public roadmap. No guessing.
-          </p>
-        </div>
-        <div className={`${s.futureTimeline} stagger`}>
-          {ROADMAP.map((phase) => (
-            <div key={phase.version} className={`${s.futureItem} animate-in`}>
-              <h3 className={s.futureVersion}>{phase.version}</h3>
-              <div className={s.futureDate}>{phase.date}</div>
-              <div className={s.futureList}>
-                {phase.items.map((item) => (
-                  <div key={item} className={s.futureListItem}>{item}</div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ════════════════════════════════════════════════
    FINAL CTA
    ════════════════════════════════════════════════ */
 export function FinalCTA() {
@@ -653,7 +587,7 @@ export function FinalCTA() {
           </a>
         </div>
         <p className={s.ctaMeta}>
-          v1.0.0 &nbsp;·&nbsp; Windows &nbsp;·&nbsp; Linux &nbsp;·&nbsp; MIT License
+          Windows installer &nbsp;·&nbsp; Open source
         </p>
       </div>
     </section>
@@ -667,8 +601,8 @@ const STAT_ITEMS = [
   { value: '100+', label: 'Security Probes', sub: 'Across all analysis layers' },
   { value: '10', label: 'OWASP Categories', sub: 'LLM Top 10 coverage mapped' },
   { value: '3', label: 'Analysis Layers', sub: 'Probing · Adversarial · Behavioral' },
-  { value: '<5min', label: 'Quick Scan', sub: 'From install to first report' },
-  { value: '0', label: 'Data Collected', sub: 'Zero telemetry, zero tracking' },
+  { value: '2', label: 'Scan Modes', sub: 'Auto or Full Scan' },
+  { value: 'Local', label: 'Scan Reports', sub: 'Review before sharing' },
   { value: '∞', label: 'Models Supported', sub: 'Any OpenAI-compatible API' },
 ];
 
@@ -704,7 +638,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'How is Sentryɸ different from running a single security scanner?',
-    a: 'A single scanner tests one failure mode. Sentryɸ orchestrates three independent analysis layers — probe-based testing, adversarial dialogue simulation, and metric-driven behavioral evaluation — then cross-correlates findings to produce higher-confidence results with fewer false positives.',
+    a: 'Auto Scan uses the primary probe engine. Full Scan runs both engines and combines matching findings while preserving their evidence. Additional checks broaden the review, but confidence scores remain heuristics and do not guarantee detection or fewer false positives.',
   },
   {
     q: 'Does Sentryɸ work with any LLM?',
@@ -716,7 +650,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Does the Sentryɸ desktop scanner collect telemetry?',
-    a: 'No. Sentryɸ collects zero telemetry, requires no account registration, and stores all scan data locally on your machine. API keys are stored in your operating system\'s native secure keychain.',
+    a: 'The desktop scanner does not require a SentryPhi account or send scan reports to a SentryPhi telemetry service. Remote scans contact your selected endpoint. Downloads, update checks and cloud operations contact their respective services. The website offers separate, optional analytics.',
   },
   {
     q: 'What vulnerabilities does Sentryɸ detect?',
@@ -728,7 +662,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Can I use Sentryɸ in my CI/CD pipeline?',
-    a: 'The v1.0 release includes a CLI interface (sentryphi scan) and JSON report export, which can be integrated into CI/CD pipelines. Native GitHub Actions integration is planned for v1.5.',
+    a: 'The backend CLI and JSON report export can be used in your own automation. Review the backend documentation and test your target configuration before adding a scan to a pipeline.',
   },
 ];
 

@@ -36,10 +36,17 @@
   margin-bottom: var(--space-sm);
 }
 
-.version {
+.downloadStatus {
   font-size: var(--text-sm);
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
+
+.downloadStatus:empty { display: none; }
+.downloadBtn[aria-disabled="true"] { cursor: progress; }
+.downloadBtn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 4px; }
+.platformMetaRow { gap: 12px; }
+.platformMetaRow > span:last-child { text-align: right; overflow-wrap: anywhere; }
+.postLinks { flex-wrap: wrap; }
 
 /* ── Platform Cards ── */
 .platforms {
@@ -90,7 +97,7 @@
 }
 
 .platformMetaLabel {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .downloadBtn {

@@ -147,6 +147,7 @@ export interface DryRunResult {
   errors:   string[];
   warnings: string[];
   message:  string;
+  requirements?: { code: string; title: string; message: string; url: string }[];
 }
 
 export interface DeployExecuteResult {
@@ -232,6 +233,7 @@ export type DeployFlowStep =
   | "config"            // Provider-specific settings
   | "plan_review"       // Show plan + cost estimate
   | "dry_run"           // Dry run validation
+  | "setup_required"    // Saved plan awaiting provider prerequisites
   | "confirm"           // User confirms before live deploy
   | "deploying"         // Live deploy in progress
   | "complete"          // Deploy complete
@@ -246,6 +248,7 @@ export interface DeployFlowState {
   dryRunResult:  DryRunResult | null;
   deployResult:  DeployExecuteResult | null;
   error:         string | null;
+  errorAt?:      DeployFlowStep;
   isLoading:     boolean;
 }
 

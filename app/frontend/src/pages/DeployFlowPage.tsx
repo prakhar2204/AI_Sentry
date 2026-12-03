@@ -35,7 +35,7 @@ import { cloudAuth } from "../services/cloudAuthService";
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function StepIndicator({ step }: { step: DeployFlowStep }) {
+function StepIndicator({ step, error = false }: { step: DeployFlowStep; error?: boolean }) {
   const steps: { id: DeployFlowStep; label: string }[] = [
     { id: "provider_select", label: "Provider" },
     { id: "auth",            label: "Sign In" },
@@ -46,7 +46,7 @@ function StepIndicator({ step }: { step: DeployFlowStep }) {
     { id: "deploying",       label: "Deploy" },
     { id: "complete",        label: "Done" },
   ];
-  const activeIdx = steps.findIndex((s) => s.id === step);
+  const activeIdx = steps.findIndex((s) => s.id === (step === "setup_required" ? "dry_run" : step));
 
   return (
     <div className="deploy-flow__steps">
@@ -57,6 +57,7 @@ function StepIndicator({ step }: { step: DeployFlowStep }) {
               "deploy-flow__step",
               i < activeIdx  ? "deploy-flow__step--done"   : "",
               i === activeIdx ? "deploy-flow__step--active" : "",
+              i === activeIdx && error ? "deploy-flow__step--error" : "",
             ].join(" ").trim()}
           >
             <div className="deploy-flow__step-dot">
@@ -379,6 +380,28 @@ function ConfirmStep() {
   );
 }
 
+function ProviderSetupStep() {
+  const {state,dispatch}=useDeployFlow();
+  async function recheck() {
+    dispatch({type:'SET_LOADING',loading:true});
+    try { const result=await dryRunDeployment(state.provider!,state.plan as unknown as Record<string,unknown>,state.credentials);dispatch({type:'SET_DRY_RUN',result}); }
+    catch(error) {dispatch({type:'SET_ERROR',error:String(error)});}
+  }
+  return <section className="deploy-flow__panel">
+    <span className="cloud-connect__eyebrow">PLAN SAVED · PROVIDER SETUP</span>
+    <h2 className="deploy-flow__panel-title">Complete cloud setup to continue</h2>
+    <p className="deploy-flow__panel-desc">{state.dryRunResult?.message}</p>
+    {state.dryRunResult?.requirements?.map(item=><div className="deploy-setup__item" key={item.code}>
+      <h3>{item.title}</h3><p>{item.message}</p>
+      <button className="deploy-flow__btn deploy-flow__btn--secondary" onClick={()=>window.electronAPI?.openExternal?.(item.url)}>Open provider setup</button>
+    </div>)}
+    <div className="deploy-flow__actions">
+      <button className="deploy-flow__btn deploy-flow__btn--ghost" disabled={state.isLoading} onClick={()=>dispatch({type:'SET_STEP',step:'plan_review'})}>Review saved plan</button>
+      <button className="deploy-flow__btn deploy-flow__btn--primary" disabled={state.isLoading} onClick={recheck}>{state.isLoading?'Checking setup…':'I’ve completed setup — check again'}</button>
+    </div>
+  </section>;
+}
+
 // ── Deploying step ────────────────────────────────────────────────────────────
 
 function DeployingStep() {
@@ -403,8 +426,8 @@ function DeployingStep() {
       <h2 className="deploy-flow__panel-title">Deploying…</h2>
       <p className="deploy-flow__panel-desc">
         Provisioning your model endpoint. This may take a few minutes.
-        {state.deployResult?.message}
       </p>
+      <p className="deploy-flow__panel-desc" role="status" aria-live="polite">{state.deployResult?.message}</p>
       {state.deployResult && <code>Deployment ID: {state.deployResult.deployment_id}</code>}
     </div>
   );
@@ -448,10 +471,10 @@ function CompleteStep({ onEdit }: { onEdit?: () => void }) {
 function ErrorStep({ onEdit }: { onEdit?: () => void }) {
   const { state, dispatch } = useDeployFlow();
   return (
-    <div className="deploy-flow__panel deploy-flow__panel--centered">
-      <div className="deploy-error__icon">✗</div>
+    <div className="deploy-flow__panel deploy-flow__panel--recovery" role="alert">
+      <span className="cloud-connect__eyebrow">{state.provider?.toUpperCase()} · ACTION NEEDED</span>
       <h2 className="deploy-flow__panel-title deploy-flow__panel-title--error">
-        Deployment Failed
+        {state.deployResult ? 'Deployment needs attention' : 'Setup needs attention'}
       </h2>
       <p className="deploy-error__message">{state.error}</p>
       {state.deployResult && <DeploymentRecovery />}
@@ -460,7 +483,7 @@ function ErrorStep({ onEdit }: { onEdit?: () => void }) {
           onClick={() => dispatch({ type: 'SET_STEP', step: 'auth' })}>Sign in again to resume</button>}
         <button
           id="deploy-error-retry"
-          className="deploy-flow__btn deploy-flow__btn--primary"
+          className="deploy-flow__btn deploy-flow__btn--secondary"
           onClick={onEdit || (() => dispatch({ type: "SET_STEP", step: "config" }))}
         >
           ← Back to Settings
@@ -515,6 +538,7 @@ export default function DeployFlowPage({ onEdit }: { onEdit?: () => void }) {
       case "auth":            return <AuthStep onEdit={onEdit} />;
       case "config":          return <ConfigStep />;
       case "plan_review":     return <PlanReviewStep onEdit={onEdit} />;
+      case "setup_required":  return <ProviderSetupStep />;
       case "dry_run":         // falls through to confirm (dry_run sets step=confirm)
       case "confirm":         return <ConfirmStep />;
       case "deploying":       return <DeployingStep />;
@@ -534,7 +558,7 @@ export default function DeployFlowPage({ onEdit }: { onEdit?: () => void }) {
           Secure, guided deployment with settings recommended from your scan results.
         </p>
       </div>
-      <StepIndicator step={state.step} />
+      <StepIndicator step={state.step === 'error' ? state.errorAt || 'auth' : state.step} error={state.step === 'error'} />
       <div className="deploy-flow__content">
         {renderStep()}
       </div>

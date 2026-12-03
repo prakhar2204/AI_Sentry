@@ -113,12 +113,30 @@ class ManagedModelEngine(BaseDeployEngine):
             else:
                 cli = self.cli_factory(self.PROVIDER_ID, credentials, plan.region)
                 cli.verify()
+                requirements = self._requirements(cli, credentials)
+                if requirements:
+                    return DryRunResult(False, message='Your plan is saved. Complete provider setup, then check again. No resources were created.', requirements=requirements)
                 if self.PROVIDER_ID == 'azure':
                     cli.call(['extension', 'show', '--name', 'ml'])
             return DryRunResult(True, warnings=['Capacity and price are estimates. Provider quota, build availability and resource permissions are checked during provisioning.'],
                 message='Model, configuration and signed-in identity validated. No cloud resources have been created.')
         except (ValueError, RuntimeError, OSError) as error:
             return DryRunResult(False, errors=[str(error)])
+
+    def _requirements(self, cli, scope):
+        if self.PROVIDER_ID != 'gcp':
+            return []
+        project = scope['account_id']
+        url = 'https://console.cloud.google.com/billing/linkedaccount?project=' + project
+        try:
+            result = cli.call(['billing', 'projects', 'describe', project])
+        except RuntimeError:
+            return [{'code': 'BILLING_UNVERIFIED', 'title': 'Verify project billing',
+                     'message': 'Google Cloud billing could not be verified. Check project access and billing in the Google console, then retry.', 'url': url}]
+        if not isinstance(result, dict) or result.get('billingEnabled') is not True:
+            return [{'code': 'BILLING_REQUIRED', 'title': 'Link an active billing account',
+                     'message': 'Your model configuration and plan are ready. Google Cloud requires active project billing before creating the build, storage and Vertex AI endpoint. Link billing, then check again here.', 'url': url}]
+        return []
 
     def _save(self, record, message=None, **changes):
         if message:
@@ -138,7 +156,11 @@ class ManagedModelEngine(BaseDeployEngine):
             if record['status'] != 'pending':
                 return self._result(record)  # Idempotent execute, never provision duplicates.
             if self.PROVIDER_ID != 'private':
-                self.cli_factory(self.PROVIDER_ID, credentials, plan.region).verify()
+                cli = self.cli_factory(self.PROVIDER_ID, credentials, plan.region)
+                cli.verify()
+                requirements = self._requirements(cli, credentials)
+                if requirements:
+                    raise RuntimeError(requirements[0]['message'])
             self._save(record, 'Packaging the scanned model', status='running')
             thread = threading.Thread(target=self._work, args=(record, dict(credentials)), daemon=True)
             self.jobs[plan.deployment_id] = thread
@@ -154,6 +176,9 @@ class ManagedModelEngine(BaseDeployEngine):
             else:
                 cli = self.cli_factory(self.PROVIDER_ID, scope, record['region'])
                 cli.verify()  # Packaging can take a long time; recheck before first cloud mutation.
+                requirements = self._requirements(cli, scope)
+                if requirements:
+                    raise RuntimeError(requirements[0]['message'])
                 endpoint = getattr(self, '_' + self.PROVIDER_ID)(record, cli, context)
             self._save(record, 'Model endpoint is ready. Invocation requires the displayed provider identity.',
                        status='complete', endpoint_url=endpoint)

@@ -26,7 +26,7 @@ class AwsCli:
                ('cloudformation', 'create-stack'), ('cloudformation', 'describe-stacks'),
                ('cloudformation', 'list-stack-resources'), ('cloudformation', 'delete-stack')}
 
-    def __init__(self, scope: dict[str, str], region: str, run=None):
+    def __init__(self, scope: dict[str, str], region: str, run=None, *, executable=None):
         if scope.get('auth_mode') != 'cli':
             raise ValueError('Sign in using the official AWS CLI first')
         if not re.fullmatch(r'[a-z]{2}(?:-[a-z]+)+-\d+', region or ''):
@@ -34,7 +34,7 @@ class AwsCli:
         self.scope, self.region = scope, region
         self.env = isolated_aws_environment(scope.get('profile', ''))
         self.run = run or run_external
-        self.executable = resolve_cli('aws') if run is None else 'aws'
+        self.executable = executable or (resolve_cli('aws') if run is None else 'aws')
 
     def _invoke(self, args):
         try:

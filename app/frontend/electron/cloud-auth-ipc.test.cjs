@@ -5,13 +5,13 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-function fixture() {
+function fixture({loginError} = {}) {
   const handlers = {}, calls = [], focus = [];
   const identity = { account: '123456789012', identity: 'arn:aws:iam::123456789012:user/test', profile: 'sentryphi-console', region: 'us-east-1' };
   class Auth {
     constructor() { this.scope = null; this.children = new Set(); }
     async check_cli() { return { available: true, version: 'fixture' }; }
-    async login() { calls.push('login'); return identity; }
+    async login() { calls.push('login'); if (loginError) throw loginError; return identity; }
     async select_scope() { this.scope = identity; return identity; }
     async require_confirmed_scope(region) { calls.push(['reverify', region]); return identity; }
     cancel() {}
@@ -47,6 +47,14 @@ test('untrusted frames cannot authenticate or issue deployment commands', async 
   const { raw } = fixture();
   assert.equal((await raw['cloud-auth:command']({}, { provider: 'aws', action: 'login' })).ok, false);
   await assert.rejects(raw['backend:command']({}, { command: 'deploy:execute', provider: 'aws' }), /main window/);
+});
+
+test('failed sign-in brings the app back with actionable diagnostics', async () => {
+  const {handlers,focus} = fixture({loginError:Object.assign(new Error('Azure tenant policy blocked sign-in. Reference: AADSTS53003.'), {code:'AZURE_IDENTITY_ERROR'})});
+  const result = await handlers['cloud-auth:command']({}, {provider:'azure', action:'login'});
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'AZURE_IDENTITY_ERROR');
+  assert.deepEqual(focus,['restore','show','focus']);
 });
 test('deployment requires confirmed scope and replaces renderer credentials with verified public metadata', async () => {
   const { handlers, calls, identity } = fixture();

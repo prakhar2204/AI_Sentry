@@ -66,6 +66,7 @@ function deployFlowReducer(
         dryRunResult: null,
         deployResult: null,
         error:       null,
+        errorAt:     undefined,
         step:        "auth",
       };
 
@@ -89,7 +90,8 @@ function deployFlowReducer(
         ...state,
         dryRunResult: action.result,
         isLoading:    false,
-        step: action.result.success ? "confirm" : "error",
+        step: action.result.success ? "confirm" : action.result.requirements?.length ? "setup_required" : "error",
+        errorAt: action.result.success ? undefined : "dry_run",
         error: action.result.success
           ? null
           : action.result.errors.join("; "),
@@ -99,6 +101,7 @@ function deployFlowReducer(
       return {
         ...state,
         deployResult: action.result,
+        errorAt: "deploying",
         isLoading:    false,
         step: ["complete", "rolled_back"].includes(action.result.status) ? "complete"
           : ["running", "pending"].includes(action.result.status) ? "deploying" : "error",
@@ -111,7 +114,7 @@ function deployFlowReducer(
       return { ...state, isLoading: action.loading, error: action.loading ? null : state.error };
 
     case "SET_ERROR":
-      return { ...state, error: action.error, isLoading: false, step: "error" };
+      return { ...state, error: action.error, errorAt: state.step === "error" ? state.errorAt : state.step, isLoading: false, step: "error" };
 
     case "CLEAR_ERROR":
       return { ...state, error: null };

@@ -49,6 +49,46 @@ def test_inspection_quotes_editing_and_memory_gate(model):
         recommendations(str(model), {'private': {'power_watts': float('nan')}})
 
 
+def test_aws_verification_preserves_discovered_executable(monkeypatch, tmp_path):
+    monkeypatch.setenv('SENTRYPHI_CLOUD_AUTH_ROOT', str(tmp_path / 'session'))
+    executable = r'C:\Users\Example\AppData\Local\Programs\Amazon\AWSCLIV2\aws.exe'
+    monkeypatch.setattr('core.deploy.managed_cli.resolve_cli', lambda provider: executable)
+    identity = {'Account': '123456789012', 'Arn': 'arn:aws:iam::123456789012:user/example'}
+    scope = {'auth_mode': 'cli', 'profile': 'sentryphi-console',
+             'account_id': identity['Account'], 'identity': identity['Arn']}
+    cli = ManagedCli('aws', scope, 'us-east-1')
+    cli.run_process = Mock(side_effect=[
+        SimpleNamespace(returncode=0, stdout='aws-cli/2.43.1', stderr=''),
+        SimpleNamespace(returncode=0, stdout=json.dumps(identity), stderr='')])
+    assert cli.verify() == identity
+    assert len(cli.run_process.call_args_list) == 2
+    assert all(call.args[0][0] == executable for call in cli.run_process.call_args_list)
+
+
+def test_gcp_billing_setup_preserves_plan_and_resumes(tmp_path, model):
+    engine, cli, plan, scope = setup_engine(tmp_path, model, 'gcp')
+    cli.call.return_value = {'billingEnabled': False}
+    result = engine.dry_run(plan, scope)
+    assert not result.success
+    assert result.to_dict()['requirements'][0]['code'] == 'BILLING_REQUIRED'
+    with pytest.raises(RuntimeError, match='requires active project billing'):
+        engine.deploy(plan, scope, True)
+    assert engine.store.load(plan.deployment_id)['status'] == 'pending'
+    assert plan.deployment_id not in engine.jobs
+    assert all(c.args[0][:3] == ['billing', 'projects', 'describe'] for c in cli.call.call_args_list)
+    cli.call.return_value = {'billingEnabled': True}
+    assert engine.dry_run(plan, scope).success
+    assert engine.store.load(plan.deployment_id)['plan'] == plan.to_dict()
+
+
+def test_gcp_billing_access_error_has_actionable_safe_result(tmp_path, model):
+    engine, cli, plan, scope = setup_engine(tmp_path, model, 'gcp')
+    cli.call.side_effect = RuntimeError('TOKEN_SENTINEL')
+    result = engine.dry_run(plan, scope)
+    assert result.requirements[0]['code'] == 'BILLING_UNVERIFIED'
+    assert 'TOKEN_SENTINEL' not in json.dumps(result.to_dict())
+
+
 def test_packaging_uses_scanned_model_and_rejects_replacement(model, tmp_path):
     config = recommendations(str(model))['offers'][0]['config']
     output = package_model(config, tmp_path / 'build')
@@ -144,6 +184,8 @@ def test_aws_upload_build_and_endpoint_health_protocol(tmp_path, model):
 def test_provider_drivers_wait_for_real_readiness(tmp_path, model, provider):
     engine, cli, plan, scope = setup_engine(tmp_path, model, provider)
     def call(args, **kwargs):
+        if args[:3] == ['billing', 'projects', 'describe']:
+            return {'billingEnabled': True}
         if args[:2] == ['acr', 'create']:
             return {'id': '/registry/test', 'loginServer': 'test.azurecr.io'}
         if args[:3] == ['ml', 'online-endpoint', 'create']:

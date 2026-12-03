@@ -37,6 +37,26 @@
     <priority>0.5</priority>
   </url>
   <url>
+    <loc>https://sentryphi.me/blog/multi-layer-security-analysis/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://sentryphi.me/blog/confidence-scoring/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://sentryphi.me/blog/prompt-injection-defenses/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://sentryphi.me/blog/secure-cloud-deployment/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://sentryphi.me/privacy/</loc>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>

@@ -66,7 +66,7 @@ class ManagedCli:
     def verify(self):
         if self.provider == 'aws':
             from .aws_cli import AwsCli
-            return AwsCli(self.scope, self.region, self.run_process).verify()
+            return AwsCli(self.scope, self.region, self.run_process, executable=self.executable).verify()
         if self.provider == 'azure':
             identity = self.call(['account', 'show'])
             match = (identity.get('id') == self.scope['account_id']

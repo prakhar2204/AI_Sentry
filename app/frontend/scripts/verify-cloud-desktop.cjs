@@ -62,7 +62,7 @@ app.on('browser-window-created', (_event, win) => {
         }
         return output;
       })()`);
-      assert.equal(focused, 3, 'Every verified login returns focus to the app');
+      assert.equal(focused, 6, 'Each provider returns focus after browser completion and after identity verification');
       for (const result of results) {
         assert.equal(result.cli.result.available, true);
         assert.equal(result.login.ok, true);

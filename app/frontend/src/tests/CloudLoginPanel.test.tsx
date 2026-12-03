@@ -12,6 +12,19 @@ beforeEach(() => {
 });
 
 describe('current browser cloud sign-in', () => {
+  it('offers official terminal recovery after AWS callback timeout without requesting a code in the app', async () => {
+    command.mockImplementation(async ({action,options}) => {
+      if(action === 'login' && !options.remote) return {ok:false,code:'BROWSER_CALLBACK_TIMEOUT',message:'AWS callback did not finish.'};
+      return {ok:true,result:action === 'check_cli'?ready:action === 'list_scopes'?[]:identity};
+    });
+    render(<CloudLoginPanel provider="aws" onConfirmed={()=>{}} onBack={()=>{}}/>);
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Sign in with AWS (opens browser)'})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button',{name:'Sign in with AWS (opens browser)'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Use official CLI recovery'}));
+    await screen.findByText(identity.identity);
+    expect(command.mock.calls.filter(([c])=>c.action==='login').slice(-1)[0]?.[0].options.remote).toBe(true);
+    expect(document.querySelector('input[type=password]')).toBeNull();
+  });
   it('installs missing tools and enables sign-in without a restart or automatic login', async () => {
     command.mockImplementation(async ({action}) => ({ok:true,result:action === 'check_cli'
       ? {...ready,available:false,can_install:true,message:'CLI missing'} : {...ready,version:'2.38.0'}}));

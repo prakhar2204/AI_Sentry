@@ -12,7 +12,7 @@ from core.deploy.cloud_environment import cloud_environment
 from core.deploy.cloud_environment import run_external
 from core.report_document import APP_VERSION
 
-assert APP_VERSION == '2.0.0', APP_VERSION
+assert APP_VERSION == '2.0.1', APP_VERSION
 assert {'aws', 'azure', 'gcp'} <= MANAGED_ENGINES.keys()
 real_versions = {}
 with tempfile.TemporaryDirectory(prefix='sentryphi-frozen-cloud-') as directory:
@@ -58,6 +58,16 @@ with tempfile.TemporaryDirectory(prefix='sentryphi-frozen-cloud-') as directory:
             if provider == 'aws':
                 Path(directory, provider, 'home').mkdir(exist_ok=True)
                 real_versions[provider] = AwsCli(scope, 'us-east-1')._invoke(['--version']).strip()
+                # Exercise the production ManagedCli -> AwsCli handoff. Identity
+                # transport is mocked: this never contacts STS or an account.
+                scope.update(account_id='123456789012', identity='arn:aws:iam::123456789012:user/test')
+                client = ManagedCli('aws', scope, 'us-east-1')
+                expected_executable = client.executable
+                commands.clear()
+                client.run_process = run
+                client.verify()
+                assert len(commands) == 2
+                assert all(command[0] == expected_executable for command in commands)
             else:
                 real_versions[provider] = ManagedCli(provider, scope, 'eastus').call(['version'])
             assert real_versions[provider]

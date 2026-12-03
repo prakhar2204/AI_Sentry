@@ -11,4 +11,6 @@ Run `python -m pytest` from this directory.
 `verify_engine_contract.py` tests probe compatibility using a deterministic local endpoint;
 it does not assess a real model. `verify_local_scan.py` exercises a real GGUF model.
 
-See `../../docs/SCAN_REPAIR.md` for verification evidence and current limitations.
+See the [repository README](../../README.md) for development and packaging steps.
+Verification scripts are kept with the source; local scan evidence and internal
+planning notes are intentionally not published in the repository.

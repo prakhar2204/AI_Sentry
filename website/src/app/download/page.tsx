@@ -1,8 +1,6 @@
 import s from './download.module.css';
-
-const VERSION = '1.0.0';
-const GITHUB_REPO = 'https://github.com/prakhar2204/AI_Sentry';
-const WIN_DOWNLOAD = `${GITHUB_REPO}/releases/download/v${VERSION}/Sentryphi-Setup-${VERSION}.exe`;
+import { GITHUB_REPO, LATEST_RELEASE } from '@/lib/releases';
+import { WindowsDownload } from '@/components/WindowsDownload';
 
 
 export default function DownloadPage() {
@@ -13,10 +11,7 @@ export default function DownloadPage() {
         <div className={s.header}>
           <h1 className={s.title}>Download Sentryɸ</h1>
           <p className={s.subtitle}>
-            Free. Open Source. No setup required.
-          </p>
-          <p className={s.version}>
-            Current version: v{VERSION} — Released November 2026
+            Free. Open source. Download the latest Windows installer.
           </p>
         </div>
 
@@ -27,12 +22,12 @@ export default function DownloadPage() {
             <h2 className={s.platformName}>Sentryɸ for Windows</h2>
             <div className={s.platformMeta}>
               <div className={s.platformMetaRow}>
-                <span className={s.platformMetaLabel}>Version</span>
-                <span>{VERSION}</span>
+                <span className={s.platformMetaLabel}>Release</span>
+                <span>Latest stable</span>
               </div>
               <div className={s.platformMetaRow}>
-                <span className={s.platformMetaLabel}>Filename</span>
-                <span>Sentryphi-Setup-{VERSION}.exe</span>
+                <span className={s.platformMetaLabel}>Format</span>
+                <span>Windows installer (.exe)</span>
               </div>
               <div className={s.platformMetaRow}>
                 <span className={s.platformMetaLabel}>Requires</span>
@@ -40,12 +35,10 @@ export default function DownloadPage() {
               </div>
             </div>
 
-            <a href={WIN_DOWNLOAD} data-download-platform="windows" className={s.downloadBtn}>
-              ↓ &nbsp;Download for Windows
-            </a>
+            <WindowsDownload />
 
             <div className={s.mirrorLink}>
-              <a href={`${GITHUB_REPO}/releases/tag/v${VERSION}`}>All releases on GitHub ↗</a>
+              <a href={`${GITHUB_REPO}/releases`}>All releases on GitHub ↗</a>
             </div>
           </div>
 
@@ -54,12 +47,8 @@ export default function DownloadPage() {
             <h2 className={s.platformName}>Sentryɸ for Linux</h2>
             <div className={s.platformMeta}>
               <div className={s.platformMetaRow}>
-                <span className={s.platformMetaLabel}>Version</span>
-                <span>{VERSION}</span>
-              </div>
-              <div className={s.platformMetaRow}>
-                <span className={s.platformMetaLabel}>Filename</span>
-                <span>Linux installer pending</span>
+                <span className={s.platformMetaLabel}>Availability</span>
+                <span>Check published assets</span>
               </div>
               <div className={s.platformMetaRow}>
                 <span className={s.platformMetaLabel}>Requires</span>
@@ -67,12 +56,12 @@ export default function DownloadPage() {
               </div>
             </div>
 
-            <a href={`${GITHUB_REPO}/releases/tag/v${VERSION}`} className={s.downloadBtn}>
+            <a href={LATEST_RELEASE} className={s.downloadBtn}>
               View available release assets
             </a>
 
             <div className={s.mirrorLink}>
-              <a href={`${GITHUB_REPO}/releases/tag/v${VERSION}`}>All releases on GitHub ↗</a>
+              <a href={`${GITHUB_REPO}/releases`}>All releases on GitHub ↗</a>
             </div>
           </div>
         </div>
@@ -95,7 +84,7 @@ export default function DownloadPage() {
                   </tr>
                   <tr>
                     <td>Disk</td>
-                    <td>500 MB free</td>
+                    <td>Space for the installer, extracted app, model files and reports</td>
                   </tr>
                 </tbody>
               </table>
@@ -107,7 +96,7 @@ export default function DownloadPage() {
                 <tbody>
                   <tr>
                     <td>Up to 7B</td>
-                    <td>8 GB RAM — no GPU required</td>
+                    <td>Depends on quantization, context length and scan settings</td>
                   </tr>
                   <tr>
                     <td>Up to 13B</td>
@@ -149,7 +138,7 @@ export default function DownloadPage() {
             </div>
           </div>
           <div className={s.engineVersions}>
-            Analysis engine v{VERSION} — includes multi-layer probing, adversarial simulation, and behavioral evaluation
+            Includes multi-layer probing, adversarial checks, and evidence-based reporting. Review the compute estimate before scanning a local model.
           </div>
         </div>
 

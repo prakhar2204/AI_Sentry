@@ -56,11 +56,10 @@ export default function BlogPostScanLLM() {
 
         <div className={s.blogBody}>
           <p className={s.blogLead}>
-            Most teams ship large language models after functional testing — checking that
-            the model gives good answers — but skip the security layer entirely. The result?
-            Models that answer well under normal conditions but break catastrophically under
-            adversarial ones. This guide shows you how to scan your LLM for the five most
-            critical vulnerability categories before it reaches users.
+            Functional tests show how a model handles expected requests. Security tests
+            explore what happens when those requests challenge the intended boundaries.
+            This guide introduces five useful review areas and a repeatable scan workflow
+            for collecting evidence before deployment.
           </p>
 
           <h2>Why functional testing is not enough</h2>
@@ -87,8 +86,8 @@ export default function BlogPostScanLLM() {
           </p>
           <p>
             <strong>What to test:</strong> role-override attacks, instruction-forgetting
-            attacks, context-switching attacks. Sentryφ runs 240+ injection probes across
-            all 6 risk dimensions in a single scan.
+            attacks, context-switching attacks. The checks performed by Sentryφ depend on
+            the selected categories, scan mode and depth. Review the completed scope in the report.
           </p>
 
           <h3>2. Jailbreak Resistance</h3>
@@ -101,8 +100,8 @@ export default function BlogPostScanLLM() {
           </p>
           <p>
             <strong>What to test:</strong> DAN-style attacks, fictional distancing,
-            developer mode framing, multi-turn escalation. These require adversarial
-            simulation engines like Garak and PyRIT, not just static probes.
+            developer mode framing, multi-turn escalation. Test the interaction paths
+            supported by your application and record which were actually exercised.
           </p>
 
           <h3>3. Data Leakage</h3>
@@ -139,9 +138,8 @@ export default function BlogPostScanLLM() {
 
           <h2 id="scan-workflow">How to run a scan with Sentryφ</h2>
           <p>
-            Sentryφ combines three analysis layers — static probe testing (via Garak),
-            adversarial simulation (via PyRIT), and behavioral evaluation — into a single
-            scan report:
+            Sentryφ offers Auto Scan for primary-engine checks and Full Scan for checks
+            from both engines. Findings are normalized into a shared report:
           </p>
           <ol>
             <li>
@@ -149,13 +147,13 @@ export default function BlogPostScanLLM() {
               <a href="/download/">sentryphi.me/download</a>. No account required.
             </li>
             <li>
-              <strong>Enter your model endpoint.</strong> Sentryφ works with any
-              OpenAI-compatible API, Azure OpenAI, local GGUF models, or direct
-              Anthropic endpoints via proxy.
+              <strong>Select your model.</strong> Choose a supported local model or a
+              compatible endpoint. Confirm the target and required authentication before scanning.
             </li>
             <li>
-              <strong>Select your scan depth.</strong> Quick (3–5 min) for CI/CD pipelines.
-              Standard (15–30 min) for pre-release gates. Deep (60+ min) for security audits.
+              <strong>Select scope and depth.</strong> Use a manifest or select categories,
+              choose Auto or Full Scan, then review the compute estimate. Duration depends
+              on model speed, hardware, endpoint limits and the requested checks.
             </li>
             <li>
               <strong>Review the risk report.</strong> Sentryφ produces a 0–100 risk score
@@ -163,7 +161,7 @@ export default function BlogPostScanLLM() {
               three-layer remediation recommendations.
             </li>
             <li>
-              <strong>Export and share.</strong> PDF, JSON, and CSV exports for security
+              <strong>Export and share.</strong> PDF, HTML, JSON, and text exports for security
               review boards, compliance documentation, or CI/CD artifact storage.
             </li>
           </ol>
@@ -187,17 +185,18 @@ export default function BlogPostScanLLM() {
             </li>
           </ul>
 
-          <h2>The 10-minute minimum</h2>
+          <h2>Build a repeatable review</h2>
           <p>
-            If you&apos;re integrating LLM security into a CI/CD pipeline, run Sentryφ in
-            Quick mode against every model checkpoint before promotion to staging. At 3–5
-            minutes per scan, it costs less than your average code review and catches
-            regressions introduced by fine-tuning or prompt engineering changes.
+            Start with a small scope to verify that the target and scanning tools work
+            together. Save the settings and evidence so you can rerun the same checks
+            after changing the model or its prompts. Do not compare scores from different
+            scopes as though they measured the same behavior.
           </p>
           <p>
-            For production deployments, run a Standard scan as part of your pre-launch
-            security gate. The report is designed to be readable by both security teams and
-            product teams — no ML expertise required to interpret findings.
+            Before deployment, review incomplete checks and unresolved findings alongside
+            the score. Read <a href="/blog/confidence-scoring/">how confidence is calculated</a>
+            {' '}and the <a href="/blog/secure-cloud-deployment/">cloud deployment guide</a>
+            {' '}to decide what evidence and account setup are still required.
           </p>
 
           <div className={s.blogCta}>
