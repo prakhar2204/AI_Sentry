@@ -28,6 +28,7 @@ interface StepNavProps {
   steps: StepDef[];
   activeScreenId: string;
   completedScreenIds: string[];
+  locked?: boolean;
   onNavigate: (screenId: string) => void;
 }
 
@@ -51,6 +52,7 @@ export function StepNav({
   steps,
   activeScreenId,
   completedScreenIds,
+  locked = false,
   onNavigate,
 }: StepNavProps) {
   return (
@@ -58,7 +60,7 @@ export function StepNav({
       {steps.map((step, idx) => {
         const isActive = step.screenId === activeScreenId;
         const isComplete = completedScreenIds.includes(step.screenId);
-        const isClickable = isComplete && !isActive;
+        const isClickable = !locked && isComplete && !isActive && step.screenId !== 'scan';
 
         const className = [
           "step-nav__item",

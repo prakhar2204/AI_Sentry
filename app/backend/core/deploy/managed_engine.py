@@ -74,7 +74,10 @@ class ManagedModelEngine(BaseDeployEngine):
             region=config['region'], raw_config=config,
             resources=[DeployResource(r, region=config['region']) for r in resources],
             estimated_cost={'low_usd': offer['estimate']['monthly_usd'], 'high_usd': offer['estimate']['monthly_usd'],
-                'currency': 'USD', 'basis': 'reference_catalog', 'note': 'Compute estimate only; builds, storage, registry and traffic are additional.'},
+                'currency': 'USD', 'basis': offer['estimate']['basis'],
+                'note': f"{config['hours_per_month']:g} hours × {config['replicas']} instance(s). "
+                        f"First month including setup: ${offer['estimate']['first_month_usd']:.2f}. "
+                        "Reference estimate only. Unlisted usage and taxes are extra."},
             security_notes=[f'Model: {offer["model"]["source"]} ({offer["model"]["size_bytes"]:,} bytes).',
                 'The selected model files will be uploaded to your chosen cloud and included in its container image.' if self.PROVIDER_ID != 'private' else 'Model stays local. Docker must already be installed and running.',
                 'Cloud endpoint invocation requires provider identity; local endpoint binds to 127.0.0.1.',
@@ -141,13 +144,19 @@ class ManagedModelEngine(BaseDeployEngine):
     def _save(self, record, message=None, **changes):
         if message:
             record['message'] = message
+            record.setdefault('events', []).append({'at': int(time.time()), 'message': message})
         record.update(changes)
         self.store.save(record)
 
     @staticmethod
     def _result(record):
+        cfg = record.get('plan', {}).get('raw_config', {})
+        summary = {k: cfg[k] for k in ('instance_type', 'replicas', 'estimated_monthly_usd') if k in cfg}
+        summary.update(region=record.get('region'), provider=record.get('provider'),
+                       model=Path(cfg.get('model_source', '')).name)
         return DeployResult(DeployStatus(record['status']), record['deployment_id'], record.get('endpoint_url', ''),
-            [DeployResource(**r) for r in record.get('resources', [])], record.get('errors', []), record.get('message', ''))
+            [DeployResource(**r) for r in record.get('resources', [])], record.get('errors', []), record.get('message', ''),
+            record.get('events', []), summary)
 
     def deploy(self, plan, credentials, confirmed=False):
         self._require_confirmed(confirmed)
@@ -164,8 +173,9 @@ class ManagedModelEngine(BaseDeployEngine):
             self._save(record, 'Packaging the scanned model', status='running')
             thread = threading.Thread(target=self._work, args=(record, dict(credentials)), daemon=True)
             self.jobs[plan.deployment_id] = thread
+            initial = self._result(record)
             thread.start()
-            return self._result(record)
+            return initial
 
     def _work(self, record, scope):
         try:
@@ -180,7 +190,8 @@ class ManagedModelEngine(BaseDeployEngine):
                 if requirements:
                     raise RuntimeError(requirements[0]['message'])
                 endpoint = getattr(self, '_' + self.PROVIDER_ID)(record, cli, context)
-            self._save(record, 'Model endpoint is ready. Invocation requires the displayed provider identity.',
+            self._save(record, 'Local container passed its health check.' if self.PROVIDER_ID == 'private'
+                       else 'Model endpoint is ready. Provider authentication is required.',
                        status='complete', endpoint_url=endpoint)
         except Exception as error:
             # All external command errors are sanitized by the transport.
@@ -212,10 +223,21 @@ class ManagedModelEngine(BaseDeployEngine):
                 raise RuntimeError('Provisioning timed out; resources may still be active. Inspect before removal.')
             time.sleep(10)
 
-    def _own(self, record, kind, identifier):
-        record['owned'][kind] = identifier
-        record['resources'].append(asdict(DeployResource(kind, identifier, record['region'], identifier, 'created')))
+    def _resource(self, record, kind, identifier, status='created'):
+        # Ownership is journaled before some requests for recovery. Only promote
+        # an entry to created after the corresponding provider call succeeds.
+        resource = asdict(DeployResource(kind, identifier, record['region'], identifier, status))
+        for entry in record['resources']:
+            if entry['resource_type'] == kind:
+                entry.update(resource)
+                break
+        else:
+            record['resources'].append(resource)
         self.store.save(record)
+
+    def _own(self, record, kind, identifier, status='requested'):
+        record['owned'][kind] = identifier
+        self._resource(record, kind, identifier, status)
 
     def _aws(self, record, cli, context):
         from .managed_templates import bootstrap_template, endpoint_template
@@ -234,22 +256,36 @@ class ManagedModelEngine(BaseDeployEngine):
             response = self._poll(lambda: cli.call(['cloudformation', 'describe-stacks', '--stack-name', created['StackId']])['Stacks'][0],
                 lambda r: r['StackStatus'] == 'CREATE_COMPLETE',
                 lambda r: 'FAILED' in r['StackStatus'] or 'ROLLBACK' in r['StackStatus'])
+            self._resource(record, suffix, created['StackId'])
             return {o['OutputKey']: o['OutputValue'] for o in response.get('Outputs', [])}
-        self._save(record, 'Creating private build resources')
+        self._save(record, 'Creating the private bucket, registry, build project and IAM roles')
         output = stack('-build', bootstrap_template(name))
-        self._own(record, 'source_bucket', output['Bucket'])
+        self._own(record, 'source_bucket', output['Bucket'], 'created')
+        self._resource(record, 'ECR repository', name)
+        self._resource(record, 'CodeBuild project', output['BuildProject'])
+        self._resource(record, 'SageMaker role', output['Role'])
+        if output.get('BuildRole'):
+            self._resource(record, 'CodeBuild role', output['BuildRole'])
         self._save(record, 'Uploading the model package to your private bucket')
         cli.call(['s3', 'cp', str(zip_context(context)), 's3://' + output['Bucket'] + '/source.zip', '--only-show-errors'], output=False, timeout=7200)
+        self._resource(record, 'Source archive', 's3://' + output['Bucket'] + '/source.zip')
         self._save(record, 'Building the model container in AWS CodeBuild')
         build = cli.call(['codebuild', 'start-build', '--project-name', output['BuildProject'], '--idempotency-token', name])['build']['id']
         self._own(record, 'build_job', build)
         self._poll(lambda: cli.call(['codebuild', 'batch-get-builds', '--ids', build])['builds'][0],
             lambda r: r['buildStatus'] == 'SUCCEEDED', lambda r: r['buildStatus'] in ('FAILED', 'FAULT', 'STOPPED', 'TIMED_OUT'))
+        self._resource(record, 'build_job', build, 'succeeded')
+        self._resource(record, 'Container image', output['Image'])
         self._save(record, 'Starting the SageMaker model endpoint and waiting for health checks')
         stack('-endpoint', endpoint_template(name, record['plan']['raw_config'], output['Image'], output['Role']))
+        self._resource(record, 'SageMaker model', name)
+        self._save(record, 'Verifying the SageMaker endpoint')
         info = cli.call(['sagemaker', 'describe-endpoint', '--endpoint-name', name])
         if info.get('EndpointStatus') != 'InService':
             raise RuntimeError('SageMaker has not reported the model endpoint InService')
+        if info.get('EndpointConfigName'):
+            self._resource(record, 'Endpoint configuration', info['EndpointConfigName'])
+        self._resource(record, 'SageMaker endpoint', name, 'ready')
         return f'https://runtime.sagemaker.{record["region"]}.amazonaws.com/endpoints/{name}/invocations'
 
     def _azure(self, record, cli, context):
@@ -258,22 +294,34 @@ class ManagedModelEngine(BaseDeployEngine):
         self._own(record, 'resource_group', name)
         self._save(record, 'Creating the model resource group and registry')
         cli.call(['group', 'create', '--name', name, '--location', region, '--tags', 'SentryPhi=true', 'DeploymentId=' + name])
+        self._resource(record, 'resource_group', name)
+        self._save(record, 'Creating Azure Container Registry')
         registry = cli.call(['acr', 'create', '--resource-group', name, '--name', compact, '--sku', 'Basic', '--admin-enabled', 'false'])
+        self._resource(record, 'Container registry', registry['id'])
         self._save(record, 'Uploading and building the model container in Azure Container Registry')
         cli.call(['acr', 'build', '--registry', compact, '--image', 'model:scanned', '--no-logs', str(context)], output=False, timeout=7200)
+        self._resource(record, 'Container image', registry['loginServer'] + '/model:scanned')
         self._save(record, 'Creating the Azure ML workspace')
         workspace_file = self._json(context.parent, 'workspace', {'name': name, 'location': region,
             'container_registry': registry['id'], 'tags': {'SentryPhi': 'true', 'DeploymentId': name}})
-        cli.call(['ml', 'workspace', 'create', '--resource-group', name, '--file', workspace_file], timeout=1800)
+        workspace = cli.call(['ml', 'workspace', 'create', '--resource-group', name, '--file', workspace_file], timeout=1800)
+        self._resource(record, 'Azure ML workspace', name)
+        if isinstance(workspace, dict):
+            for key in ('storage_account', 'key_vault', 'application_insights'):
+                if workspace.get(key):
+                    self._resource(record, key, workspace[key])
+        self._save(record, 'Creating the Azure ML endpoint and granting image access')
         shared = ['--resource-group', name, '--workspace-name', name]
         endpoint_file = self._json(context.parent, 'endpoint', {'name': name, 'auth_mode': 'aad_token',
             'identity': {'type': 'system_assigned'}, 'tags': {'SentryPhi': 'true', 'DeploymentId': name}})
         endpoint = cli.call(['ml', 'online-endpoint', 'create', *shared, '--file', endpoint_file], timeout=1800)
+        self._resource(record, 'Azure ML endpoint', name)
         principal = endpoint.get('identity', {}).get('principal_id')
         if not principal:
             raise RuntimeError('Azure did not return an endpoint managed identity')
         cli.call(['role', 'assignment', 'create', '--assignee-object-id', principal, '--assignee-principal-type', 'ServicePrincipal', '--role', 'AcrPull', '--scope', registry['id']])
         cfg = record['plan']['raw_config']
+        self._resource(record, 'AcrPull assignment', principal)
         deployment = {'name': 'model', 'endpoint_name': name, 'instance_type': cfg['instance_type'],
             'instance_count': cfg['replicas'], 'environment': {'image': registry['loginServer'] + '/model:scanned',
                 'inference_config': {'liveness_route': {'port': 8080, 'path': '/health'},
@@ -288,6 +336,7 @@ class ManagedModelEngine(BaseDeployEngine):
         endpoint = cli.call(['ml', 'online-endpoint', 'show', *shared, '--name', name])
         if status.get('provisioning_state') != 'Succeeded' or not endpoint.get('scoring_uri'):
             raise RuntimeError('Azure has not reported a ready scoring endpoint')
+        self._resource(record, 'Azure ML deployment', name + '/model', 'ready')
         return endpoint['scoring_uri']
 
     def _gcp(self, record, cli, context):
@@ -295,19 +344,24 @@ class ManagedModelEngine(BaseDeployEngine):
         self._save(record, 'Enabling model build and serving APIs')
         cli.call(['services', 'enable', 'aiplatform.googleapis.com', 'artifactregistry.googleapis.com', 'cloudbuild.googleapis.com',
             'iam.googleapis.com', 'storage.googleapis.com'], output=False, timeout=900)
+        self._save(record, 'Creating Artifact Registry and the build service account')
         self._own(record, 'repository', name)
         cli.call(['artifacts', 'repositories', 'create', name, '--location', region, '--repository-format', 'docker', '--labels', 'sentryphi=true,deployment-id=' + name])
+        self._resource(record, 'repository', name)
         account = name + '@' + project + '.iam.gserviceaccount.com'
         self._own(record, 'build_account', account)
         cli.call(['iam', 'service-accounts', 'create', name, '--display-name', name, '--description', 'SentryPhi deployment ' + name])
+        self._resource(record, 'build_account', account)
         cli.call(['iam', 'service-accounts', 'add-iam-policy-binding', account,
             '--member', 'user:' + cli.scope['identity'], '--role', 'roles/iam.serviceAccountUser'])
         cli.call(['artifacts', 'repositories', 'add-iam-policy-binding', name, '--location', region,
             '--member', 'serviceAccount:' + account, '--role', 'roles/artifactregistry.writer'])
+        self._save(record, 'Preparing the private source and log bucket')
         bucket = 'gs://' + project + '-' + name
         self._own(record, 'source_bucket', bucket)
         cli.call(['storage', 'buckets', 'create', bucket, '--location', region, '--uniform-bucket-level-access',
             '--public-access-prevention', '--soft-delete-duration', '0', '--labels', 'sentryphi=true,deployment-id=' + name])
+        self._resource(record, 'source_bucket', bucket)
         cli.call(['storage', 'buckets', 'add-iam-policy-binding', bucket, '--member', 'serviceAccount:' + account,
             '--role', 'roles/storage.objectAdmin'])
         image = f'{region}-docker.pkg.dev/{project}/{name}/model:scanned'
@@ -318,17 +372,22 @@ class ManagedModelEngine(BaseDeployEngine):
         self._own(record, 'build_job', build['id'])
         self._poll(lambda: cli.call(['builds', 'describe', build['id'], '--region', region]),
             lambda r: r['status'] == 'SUCCESS', lambda r: r['status'] in ('FAILURE', 'INTERNAL_ERROR', 'TIMEOUT', 'CANCELLED', 'EXPIRED'))
+        self._resource(record, 'build_job', build['id'], 'succeeded')
+        self._resource(record, 'Container image', image)
         self._save(record, 'Registering the built model with Vertex AI')
         self._own(record, 'model', name)
         cli.call(['ai', 'models', 'upload', '--region', region, '--model-id', name, '--display-name', name,
             '--container-image-uri', image, '--container-ports', '8080', '--container-health-route', '/health',
             '--container-predict-route', '/predict', '--container-deployment-timeout-seconds', '1800',
             '--labels', 'sentryphi=true,deployment-id=' + name], timeout=1800)
+        self._resource(record, 'model', name)
+        self._save(record, 'Creating a Vertex AI endpoint')
         endpoint_id = str(uuid.uuid4().int % (10 ** 18))
         self._own(record, 'endpoint', endpoint_id)
         cli.call(['ai', 'endpoints', 'create', '--region', region, '--endpoint-id', endpoint_id,
             '--display-name', name, '--labels', 'sentryphi=true,deployment-id=' + name], timeout=1800)
         cfg = record['plan']['raw_config']
+        self._resource(record, 'endpoint', endpoint_id)
         args = ['ai', 'endpoints', 'deploy-model', endpoint_id, '--region', region, '--model', name,
             '--display-name', name, '--machine-type', cfg['instance_type'].split('+')[0],
             '--min-replica-count', str(cfg['replicas']), '--max-replica-count', str(cfg['replicas']), '--traffic-split', '0=100']
@@ -339,6 +398,7 @@ class ManagedModelEngine(BaseDeployEngine):
         endpoint = cli.call(['ai', 'endpoints', 'describe', endpoint_id, '--region', region])
         if not endpoint.get('deployedModels') or not endpoint.get('trafficSplit'):
             raise RuntimeError('Vertex AI has not reported a deployed model with traffic')
+        self._resource(record, 'endpoint', endpoint_id, 'ready')
         return f'https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}/endpoints/{endpoint_id}:predict'
 
     @staticmethod
@@ -357,10 +417,12 @@ class ManagedModelEngine(BaseDeployEngine):
         name = record['deployment_id']
         self._save(record, 'Building the model image with local Docker')
         self._docker(['build', '--label', 'ai.sentryphi.deployment=' + name, '-t', name, str(context)], timeout=7200)
-        self._own(record, 'docker_image', name)
+        self._own(record, 'docker_image', name, 'created')
+        self._save(record, 'Starting the local model container')
         self._own(record, 'docker_container', name)
         self._docker(['run', '-d', '--name', name, '--label', 'ai.sentryphi.deployment=' + name,
             '--restart', 'unless-stopped', '-p', '127.0.0.1:8080:8080', name])
+        self._resource(record, 'docker_container', name)
         self._save(record, 'Waiting for local model readiness')
         def healthy():
             try:
@@ -385,6 +447,8 @@ class ManagedModelEngine(BaseDeployEngine):
                 cli.verify()
             try:
                 self._remove(record, cli)
+                for resource in record.get('resources', []):
+                    resource['status'] = 'historical'
                 self._save(record, 'Deployment resources removed', status='rolled_back', errors=[], endpoint_url='')
                 return RollbackResult(True, deleted=list(record['owned'].values()), message=record['message'])
             except Exception as error:

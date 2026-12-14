@@ -7,6 +7,10 @@ export const metadata = pageMetadata(
   "Find installation instructions, scan configuration guidance and resources for interpreting LLM security reports.",
 );
 
+// Keep previews and the current production branch usable during the main migration.
+const branch = process.env.CF_PAGES_BRANCH === 'prakhar' ? 'prakhar' : 'main';
+const backend = `https://github.com/prakhar2204/AI_Sentry/blob/${branch}/app/backend`;
+
 const SECTIONS = [
   {
     title: 'Getting Started',
@@ -20,7 +24,7 @@ const SECTIONS = [
     title: 'Configuration',
     items: [
       { title: 'Scan Modes and Depth', desc: 'Choose Auto or Full Scan, scope the categories, and review the workload before starting.', href: '/blog/multi-layer-security-analysis/' },
-      { title: 'Manifest Files', desc: 'Explore the example JSON manifest before preparing your own scan configuration.', href: 'https://github.com/prakhar2204/AI_Sentry/blob/prakhar/app/backend/example_manifest.json' },
+      { title: 'Manifest Files', desc: 'Explore the example JSON manifest before preparing your own scan configuration.', href: `${backend}/example_manifest.json` },
       { title: 'Probe Categories', desc: 'Prompt injection, jailbreak resistance, data leakage, harmful output — what each category tests.', href: '/blog/owasp-llm-top-10-guide/' },
     ],
   },
@@ -37,7 +41,7 @@ const SECTIONS = [
     items: [
       { title: 'Report Formats', desc: 'PDF for stakeholders, HTML for sharing, JSON for CI/CD integration. All include full findings and remediation.', href: '/blog/scan-llm-security-vulnerabilities/#scan-results' },
       { title: 'Cloud Sign-In', desc: 'Connect a cloud account, confirm its scope and resolve provider prerequisites before deploying.', href: '/blog/secure-cloud-deployment/#sign-in' },
-      { title: 'Backend Reference', desc: 'Read the setup and usage notes in the backend documentation.', href: 'https://github.com/prakhar2204/AI_Sentry/blob/prakhar/app/backend/README.md' },
+      { title: 'Backend Reference', desc: 'Read the setup and usage notes in the backend documentation.', href: `${backend}/README.md` },
     ],
   },
 ];

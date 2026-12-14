@@ -37,7 +37,7 @@ async function hash(file) {
   const root = path.resolve(__dirname, '../../../scan_artifacts');
   const cache = fs.mkdtempSync(path.join(root, 'update-verification-'));
   let attemptsToInstall = 0;
-  const adapter = {version:'2.0.0', name:'sentryphi-release-verification', isPackaged:true,
+  const adapter = {version:'2.0.1', name:'sentryphi-release-verification', isPackaged:true,
     appUpdateConfigPath:installedConfig, userDataPath:cache, baseCachePath:cache,
     whenReady:async () => {}, onQuit:() => {}, relaunch:() => {throw new Error('Unexpected relaunch');},
     quit:() => {throw new Error('Unexpected quit');}};
@@ -67,7 +67,7 @@ async function hash(file) {
       updater.once('update-downloaded', info => {clearTimeout(timeout);resolve(info);});
       updater.once('error', error => {clearTimeout(timeout);reject(error);});
     });
-    registerUpdates({app:{getPath:() => cache,getVersion:() => '2.0.0'},
+    registerUpdates({app:{getPath:() => cache,getVersion:() => '2.0.1'},
       ipcMain:{handle:(_, fn) => {command=fn;}}, currentWindow:() => win, busy:() => true, updater});
     const info = await ready;
     const event = {sender:win.webContents, senderFrame:win.webContents.mainFrame};

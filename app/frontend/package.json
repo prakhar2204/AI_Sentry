@@ -1,7 +1,7 @@
 {
   "name": "sentryphi-frontend",
   "private": true,
-  "version": "2.0.1",
+  "version": "2.1.0",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
@@ -77,6 +77,14 @@
           "cli/**/*.py",
           "!**/__pycache__/**"
         ]
+      },
+      {
+        "from": "../../LICENSE",
+        "to": "LICENSE-SentryPhi.txt"
+      },
+      {
+        "from": "../backend/THIRD_PARTY_LICENSES.md",
+        "to": "THIRD_PARTY_LICENSES.md"
       }
     ],
     "nsis": {
@@ -111,5 +119,6 @@
     "esbuild@0.21.5": true,
     "electron-winstaller@5.4.0": true,
     "electron@33.4.11": true
-  }
+  },
+  "license": "MIT"
 }

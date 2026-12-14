@@ -51,7 +51,11 @@ class DeploymentStore:
             return []
         records = []
         for path in sorted(self.directory.glob('sp-*.json')):
-            record = self.load(path.stem)
+            try:
+                record = self.load(path.stem)
+            except (OSError, ValueError, AttributeError):
+                # A damaged journal must not hide unrelated deployments.
+                continue
             if record and (provider is None or record.get('provider') == provider):
                 records.append(record)
         return records

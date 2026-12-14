@@ -74,7 +74,7 @@ class ScanReport:
         """Return the report as a plain dict, ready for JSON serialization."""
         return {
             "report_version": REPORT_VERSION,
-            "app_version": "2.0.1",
+            "app_version": "2.1.0",
             "meta":            self.meta,
             "summary":         self.summary,
             "breakdown":       self.breakdown,

@@ -14,11 +14,11 @@ def main():
     parser.add_argument('--exe', type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    output = root / 'scan_artifacts' / 'v2.0.1-export-verification'
+    output = root / 'scan_artifacts' / 'v2.1.0-export-verification'
     output.mkdir(parents=True, exist_ok=True)
     report = sample_report()
     report['report_version'] = '1.0.0'  # Schema version is distinct from app version.
-    report['app_version'] = '2.0.1'
+    report['app_version'] = '2.1.0'
     report['meta']['scan_id'] = 'sim-export-verification'
     commands = [dict(command='report:export', report=report, format=fmt,
                      output_path=str(output / f'assessment.{fmt}')) for fmt in ('pdf', 'html', 'txt', 'json')]

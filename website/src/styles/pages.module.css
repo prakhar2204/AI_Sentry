@@ -195,6 +195,9 @@
   margin: 0 0 20px;
 }
 
+.blogBody ul { list-style: disc; }
+.blogBody ol { list-style: decimal; }
+
 .blogBody ul,
 .blogBody ol {
   margin: 0 0 24px 24px;
@@ -290,20 +293,26 @@
   margin-bottom: 20px !important;
 }
 
-.blogCtaBtn {
+.blogBody .blogCtaBtn {
   display: inline-block;
   padding: 14px 32px;
-  background: var(--accent, #00d4ff);
-  color: #000;
+  background: var(--button-blue);
+  color: #fff;
   font-weight: 700;
   font-size: 15px;
   border-radius: 8px;
-  text-decoration: none !important;
+  text-decoration: none;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.blogCtaBtn:hover {
+.blogBody .blogCtaBtn:hover {
+  background-color: var(--button-blue-hover);
   transform: translateY(-2px);
   box-shadow: 0 8px 24px rgba(0, 212, 255, 0.35);
+}
+
+.blogBody .blogCtaBtn:focus-visible {
+  outline: 3px solid var(--text-primary);
+  outline-offset: 4px;
 }
 

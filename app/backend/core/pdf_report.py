@@ -38,7 +38,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-REPORT_VERSION = "2.0.1"
+REPORT_VERSION = "2.1.0"
 _INK = colors.HexColor("#172D3B")
 _TEAL = colors.HexColor("#007C83")
 _MUTED = colors.HexColor("#52636E")

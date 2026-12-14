@@ -30,7 +30,7 @@ export function HeroSection() {
             </a>
           </div>
           <p className={s.heroMeta}>
-            Free &amp; open source &nbsp;·&nbsp; Windows 10+ &nbsp;·&nbsp; Ubuntu 20.04+ &nbsp;·&nbsp; No account required
+            Free &amp; open source &nbsp;·&nbsp; Windows 10+ &nbsp;·&nbsp; No account required
           </p>
         </div>
 
@@ -175,7 +175,7 @@ const FEATURES = [
   {
     icon: '⬡',
     title: 'Secure Deployment',
-    body: 'The Deployment Advisor reads your risk profile and configures guardrails, IAM policies, and monitoring alarms. One click to apply.',
+    body: 'Compare hosting options for a scanned model, review the resources and estimated cost, then confirm deployment.',
     tag: 'CLOUD DEPLOYMENT',
   },
   {
@@ -337,12 +337,11 @@ export function CloudSection() {
       <div className={s.cloudInner}>
         <div className={`${s.sectionHeader} animate-in`}>
           <span className={s.sectionLabel}>Multi-Cloud Deployment</span>
-          <h2 className={s.sectionTitle}>From report to secure infrastructure.</h2>
+          <h2 className={s.sectionTitle}>Where will your model run?</h2>
           <p className={s.sectionSub}>
-            The Deployment Advisor reads your risk profile and generates
-            production-ready configurations for <strong>AWS</strong>,{' '}
-            <strong>Azure</strong>, and <strong>GCP</strong> — with one-click
-            execution on all three platforms.
+            Compare instance sizes, memory and monthly costs for your scanned model.
+            Review the plan and confirm your account before uploading. You can also
+            keep the model on your computer with Docker.
           </p>
         </div>
         <div className={`${s.cloudTableWrap} animate-in`}>
@@ -356,42 +355,10 @@ export function CloudSection() {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td>Estimated monthly cost</td>
-                <td className={s.cloudHighlight}>$142/mo</td>
-                <td>$167/mo</td>
-                <td>$139/mo</td>
-              </tr>
-              <tr>
-                <td>Native guardrails</td>
-                <td><span className={s.cloudCheck}>✓ Bedrock</span></td>
-                <td><span className={s.cloudCheck}>✓ Content Safety</span></td>
-                <td><span className={s.cloudCheck}>✓ Vertex AI</span></td>
-              </tr>
-              <tr>
-                <td>One-click deploy</td>
-                <td><span className={s.cloudCheck}>✓</span></td>
-                <td><span className={s.cloudCheck}>✓</span></td>
-                <td><span className={s.cloudCheck}>✓</span></td>
-              </tr>
-              <tr>
-                <td>OAuth sign-in flow</td>
-                <td><span className={s.cloudCheck}>✓ AWS SSO</span></td>
-                <td><span className={s.cloudCheck}>✓ Azure AD</span></td>
-                <td><span className={s.cloudCheck}>✓ GCP OAuth</span></td>
-              </tr>
-              <tr>
-                <td>Monitoring &amp; alarms</td>
-                <td><span className={s.cloudCheck}>✓ CloudWatch</span></td>
-                <td><span className={s.cloudCheck}>✓ Monitor</span></td>
-                <td><span className={s.cloudCheck}>✓ Cloud Logging</span></td>
-              </tr>
-              <tr>
-                <td>Private self-hosted</td>
-                <td><span className={s.cloudCheck}>✓ Docker/K8s</span></td>
-                <td><span className={s.cloudCheck}>✓ AKS</span></td>
-                <td><span className={s.cloudCheck}>✓ GKE</span></td>
-              </tr>
+              <tr><td>Model hosting</td><td>SageMaker</td><td>Azure Machine Learning</td><td>Vertex AI</td></tr>
+              <tr><td>Image build</td><td>CodeBuild</td><td>Container Registry</td><td>Cloud Build</td></tr>
+              <tr><td>Browser sign-in</td><td>AWS CLI</td><td>Azure CLI</td><td>Google Cloud CLI</td></tr>
+              <tr><td>Pricing region</td><td>us-east-1</td><td>eastus</td><td>us-central1</td></tr>
             </tbody>
           </table>
         </div>
@@ -646,7 +613,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Is Sentryɸ free to use?',
-    a: 'Sentryɸ is 100% free and open source under the MIT license. The only cost is API usage when scanning remote models — Sentryɸ estimates this cost before you approve any scan.',
+    a: 'Sentryɸ is free and open source under the MIT license. Remote scans can incur API fees. Cloud providers charge separately for resources such as endpoints, storage and builds. Review the estimate before deploying.',
   },
   {
     q: 'Does the Sentryɸ desktop scanner collect telemetry?',

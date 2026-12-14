@@ -212,7 +212,7 @@ export function ScanPage({ onComplete, onCancel }: ScanPageProps) {
           if (!mountedRef.current) return;
           // Build synthetic report for browser-mode results screens
           // Browser mode: no real scan engine — inform user to use the desktop app
-          dispatch({ type: SCAN_ACTIONS.SCAN_FAILED, payload: 'Scanning requires the desktop app. Download Sentryɸ at sentryphi.dev/download.' });
+          dispatch({ type: SCAN_ACTIONS.SCAN_FAILED, payload: 'Scanning requires the desktop app. Download Sentryɸ at sentryphi.me/download/' });
         },
       });
     }

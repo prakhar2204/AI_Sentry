@@ -1,5 +1,5 @@
 import s from './download.module.css';
-import { GITHUB_REPO, LATEST_RELEASE } from '@/lib/releases';
+import { GITHUB_REPO } from '@/lib/releases';
 import { WindowsDownload } from '@/components/WindowsDownload';
 
 
@@ -42,27 +42,9 @@ export default function DownloadPage() {
             </div>
           </div>
 
-          {/* Linux */}
           <div className={s.platformCard}>
-            <h2 className={s.platformName}>Sentryɸ for Linux</h2>
-            <div className={s.platformMeta}>
-              <div className={s.platformMetaRow}>
-                <span className={s.platformMetaLabel}>Availability</span>
-                <span>Check published assets</span>
-              </div>
-              <div className={s.platformMetaRow}>
-                <span className={s.platformMetaLabel}>Requires</span>
-                <span>Ubuntu 20.04+ or equivalent glibc</span>
-              </div>
-            </div>
-
-            <a href={LATEST_RELEASE} className={s.downloadBtn}>
-              View available release assets
-            </a>
-
-            <div className={s.mirrorLink}>
-              <a href={`${GITHUB_REPO}/releases`}>All releases on GitHub ↗</a>
-            </div>
+            <h2 className={s.platformName}>Linux</h2>
+            <p className={s.subtitle}>Linux support is planned. The desktop installer currently runs on Windows.</p>
           </div>
         </div>
 
@@ -76,7 +58,7 @@ export default function DownloadPage() {
                 <tbody>
                   <tr>
                     <td>OS</td>
-                    <td>Windows 10 64-bit or Ubuntu 20.04+</td>
+                    <td>Windows 10 64-bit</td>
                   </tr>
                   <tr>
                     <td>RAM</td>
@@ -130,7 +112,7 @@ export default function DownloadPage() {
             </div>
             <div className={s.trustItem}>
               <span className={s.trustCheck}>✓</span>
-              One-click cloud deployment with infrastructure-as-code
+              Review a deployment plan for AWS, Azure, Google Cloud or local Docker
             </div>
             <div className={s.trustItem}>
               <span className={s.trustCheck}>✓</span>

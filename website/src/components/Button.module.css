@@ -32,13 +32,13 @@
 /* Primary */
 .btnPrimary {
   composes: btn;
-  background-color: var(--accent);
+  background-color: var(--button-blue);
   color: #fff;
   box-shadow: var(--shadow-cta);
 }
 
 .btnPrimary:hover {
-  background-color: var(--accent-hover);
+  background-color: var(--button-blue-hover);
   color: #fff;
 }
 

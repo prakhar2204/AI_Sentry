@@ -87,6 +87,11 @@ export interface ManagedModelConfig {
   model_source: string; model_fingerprint: string; model_format: string;
   accelerator: 'cpu' | 'gpu'; endpoint_scope: 'authenticated'; scan_id: string;
   estimated_monthly_usd: number;
+  rate_usd_hour?: number;
+  rate_instance?: string;
+  image_gib?: number;
+  extras_usd?: number;
+  setup_usd?: number;
 }
 
 // ─────────────────────────────────────────────
@@ -150,7 +155,28 @@ export interface DryRunResult {
   requirements?: { code: string; title: string; message: string; url: string }[];
 }
 
-export interface DeployExecuteResult {
+export interface DeploymentSummary {
+  provider: DeployProvider;
+  region: string;
+  model: string;
+  instance_type?: string;
+  replicas?: number;
+  estimated_monthly_usd?: number;
+}
+
+export interface DeploymentEntry {
+  deployment_id: string;
+  summary: DeploymentSummary;
+  status: DeployStatus | 'interrupted';
+  at: number;
+}
+
+interface DeploymentDetails {
+  events?: { at: number; message: string }[];
+  summary?: DeploymentSummary;
+}
+
+export interface DeployExecuteResult extends DeploymentDetails {
   status:        DeployStatus;
   deployment_id: string;
   endpoint_url:  string;
@@ -159,7 +185,7 @@ export interface DeployExecuteResult {
   message:       string;
 }
 
-export interface DeployStatusResult {
+export interface DeployStatusResult extends DeploymentDetails {
   status:        DeployStatus;
   deployment_id: string;
   endpoint_url?: string;
@@ -240,6 +266,7 @@ export type DeployFlowStep =
   | "error";            // Error state
 
 export interface DeployFlowState {
+  resumeId?: string;
   step:          DeployFlowStep;
   provider:      DeployProvider | null;
   credentials:   Record<string, string>;

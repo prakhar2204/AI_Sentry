@@ -41,7 +41,7 @@ def test_inspection_quotes_editing_and_memory_gate(model):
     assert capacity_check(profile, 32 * GIB, 0)['allowed']
     original = recommendations(str(model))
     edited = recommendations(str(model), {'aws': {'replicas': 3, 'hours_per_month': 100}})
-    assert edited['offers'][0]['estimate']['monthly_usd'] == round(.23 * 300, 2)
+    assert edited['offers'][0]['estimate']['breakdown']['Endpoint compute'] == round(.23 * 300, 2)
     assert edited['offers'][0]['estimate']['monthly_usd'] != original['offers'][0]['estimate']['monthly_usd']
     with pytest.raises(ValueError, match='reference regions'):
         recommendations(str(model), {'aws': {'region': 'us-west-2'}})
@@ -174,6 +174,11 @@ def test_aws_upload_build_and_endpoint_health_protocol(tmp_path, model):
     result = engine.get_deployment_status(plan.deployment_id, scope)
     assert result.status.value == 'complete', result.errors
     assert result.endpoint_url.endswith('/invocations')
+    assert result.events[0]['message'] == 'Packaging the scanned model'
+    assert result.events[-1]['message'] == result.message
+    assert result.summary['model'] == 'tiny.gguf'
+    assert any(r.resource_type == 'SageMaker endpoint' and r.status == 'ready' for r in result.resources)
+    assert all(r.status != 'requested' for r in result.resources)
     calls = [c.args[0] for c in cli.call.call_args_list]
     assert any(c[:2] == ['s3', 'cp'] for c in calls)
     assert any(c[:2] == ['codebuild', 'start-build'] for c in calls)
@@ -208,6 +213,9 @@ def test_provider_drivers_wait_for_real_readiness(tmp_path, model, provider):
     assert result.status.value == 'complete', result.errors
     calls = [c.args[0] for c in cli.call.call_args_list]
     assert not any('get-credentials' in c or 'print-access-token' in c for c in calls)
+    assert any(r.status == 'ready' for r in result.resources)
+    assert len(result.events) >= 6
+    assert all(r.status != 'requested' for r in result.resources)
     if provider == 'azure':
         endpoint = json.loads((engine.store.directory / (plan.deployment_id + '-build') / 'endpoint.json').read_text())
         assert endpoint['auth_mode'] == 'aad_token'
@@ -239,3 +247,38 @@ def test_transport_hides_raw_provider_errors_and_isolates_env(monkeypatch, tmp_p
     assert 'AZURE_CLIENT_SECRET' not in run.call_args.kwargs['env']
     assert run.call_args.kwargs['env']['AZURE_CONFIG_DIR'] == str(tmp_path / 'azure')
     assert run.call_args.kwargs['shell'] is False
+
+
+def test_monthly_breakdown_and_first_month(model, tmp_path):
+    edits = {'aws': {'replicas': 2, 'hours_per_month': 120, 'rate_instance': 'ml.m5.xlarge',
+                     'rate_usd_hour': '.1', 'image_gib': 5, 'extras_usd': 4, 'setup_usd': 7}}
+    offer = recommendations(str(model), edits)['offers'][0]
+    estimate = offer['estimate']
+    assert estimate['breakdown']['Endpoint compute'] == 24
+    assert estimate['monthly_usd'] == 28.5
+    assert estimate['first_month_usd'] == 35.5
+    assert estimate['custom_rate']
+    engine, _, _, scope = setup_engine(tmp_path, model)
+    profile = inspect_model(str(model))
+    profile['content_sha256'] = artifact_digest(profile)
+    plan = engine.generate_plan(offer['config'], scope, {'model_profile': profile})
+    assert plan.estimated_cost['low_usd'] == estimate['monthly_usd']
+    edits['aws']['instance_type'] = 'ml.m5.2xlarge'
+    assert not recommendations(str(model), edits)['offers'][0]['estimate']['custom_rate']
+
+
+@pytest.mark.parametrize('key,value', [('replicas', 1.5), ('hours_per_month', .5),
+                                       ('image_gib', -1), ('extras_usd', 'nan'), ('setup_usd', 'inf')])
+def test_reject_invalid_estimates(model, key, value):
+    with pytest.raises(ValueError):
+        recommendations(str(model), {'aws': {key: value}})
+
+
+def test_unconfirmed_stack_is_not_reported_as_created(tmp_path, model):
+    engine, cli, plan, scope = setup_engine(tmp_path, model)
+    cli.call.side_effect = RuntimeError('Could not confirm creation')
+    engine.deploy(plan, scope, True)
+    engine.jobs[plan.deployment_id].join(10)
+    result = engine.get_deployment_status(plan.deployment_id, scope)
+    assert result.status.value == 'failed'
+    assert result.resources[0].status == 'requested'

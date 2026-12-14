@@ -106,7 +106,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-sm);
-  background-color: var(--accent);
+  background-color: var(--button-blue);
   color: #fff;
   font-weight: 600;
   font-size: var(--text-body);
@@ -122,7 +122,7 @@
 }
 
 .downloadBtn:hover {
-  background-color: var(--accent-hover);
+  background-color: var(--button-blue-hover);
   transform: scale(1.01);
   color: #fff;
 }

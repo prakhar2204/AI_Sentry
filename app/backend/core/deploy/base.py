@@ -131,12 +131,16 @@ class DeployResult:
     resources:     list[DeployResource] = field(default_factory=list)
     errors:        list[str] = field(default_factory=list)
     message:       str = ""
+    events: list[dict] = field(default_factory=list)
+    summary: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "status":        self.status.value,
             "deployment_id": self.deployment_id,
             "endpoint_url":  self.endpoint_url,
+            "events": self.events,
+            "summary": self.summary,
             "resources":     [r.to_dict() for r in self.resources],
             "errors":        self.errors,
             "message":       self.message,

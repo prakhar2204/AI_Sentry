@@ -50,6 +50,8 @@ let mainWindow = null;
 let reportExportInProgress = false;
 const cloudAuthMap = new Map();
 const activeDeployments = new Set();
+let activeMutations = 0;
+let allowCloudExit = false;
 const cloudInstaller = new CloudInstaller({ onProgress: event => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('cloud-auth:progress', event);
 } });
@@ -121,20 +123,27 @@ const backendCommands = new BackendCommands(() => {
 
 ipcMain.handle('backend:command', async (_event, config) => {
   assertCloudSender(_event);
-  if (!config || !(String(config.command).startsWith('deploy:') || ['scan:estimate', 'model:inspect', 'model:download', 'model:download_status', 'model:download_cancel', 'cloud:recommend'].includes(config.command))) throw new Error('Unsupported backend command');
+  if (!config || !(String(config.command).startsWith('deploy:') || ['scan:estimate', 'model:inspect', 'model:download', 'model:download_status', 'model:download_cancel', 'cloud:recommend', 'cloud:history'].includes(config.command))) throw new Error('Unsupported backend command');
   if (config.command === 'deploy:auth_url') throw new Error('Use official CLI sign-in through the app');
   if (config.command.startsWith('deploy:') && config.provider !== 'private') {
     const auth = getCloudAuth(config.provider);
     if (!auth.scope) throw new Error('Sign in and confirm your cloud account first');
     const region = config.payload?.plan?.region || config.payload?.config?.region || auth.scope.region;
-    const scope = await auth.require_confirmed_scope(region);
+    // Managed status is a read of an account-bound journal. Avoid a provider
+    // subprocess every two seconds while watching the same confirmed job.
+    const watching = config.command === 'deploy:status' && activeDeployments.has(config.payload?.deployment_id);
+    const scope = watching ? auth.scope : await auth.require_confirmed_scope(region);
     config = { ...config, credentials: {
       auth_mode: 'cli', profile: scope.profile || '',
       account_id: scope.account, identity: scope.identity,
       region: scope.region, tenant: scope.tenant || '',
     } };
   }
-  const result = await backendCommands.run(config);
+  const executing = ['deploy:execute', 'deploy:rollback'].includes(config.command);
+  if (executing) activeMutations++;
+  let result;
+  try { result = await backendCommands.run(config); }
+  finally { if (executing) activeMutations--; }
   if (config.command.startsWith('deploy:') && result?.deployment_id) {
     if (['running', 'pending'].includes(result.status)) activeDeployments.add(result.deployment_id);
     else if (result.status) activeDeployments.delete(result.deployment_id);
@@ -166,6 +175,14 @@ function createWindow() {
   // Remove native menu bar on Windows/Linux
   mainWindow.setMenu(null);
   mainWindow.on('close', event => {
+    if (!allowCloudExit && (activeDeployments.size || activeMutations)) {
+      const choice = dialog.showMessageBoxSync(mainWindow, {
+        type: 'warning', title: 'Deployment in progress', buttons: ['Keep working', 'Exit anyway'],
+        defaultId: 0, cancelId: 0, message: 'Closing interrupts deployment tracking. Cloud resources may keep running and incur charges. Reopen Deployments to review the last recorded state.'
+      });
+      if (choice !== 1) { event.preventDefault(); return; }
+      allowCloudExit = true;
+    }
     if (cloudInstaller.active) {
       event.preventDefault();
       dialog.showMessageBoxSync(mainWindow, { type: 'info', title: 'Provider setup is running', message: 'Keep SentryPhi open until provider setup finishes. Windows may be waiting for installation permission.' });
@@ -671,7 +688,7 @@ ipcMain.handle('system:health-check', async () => {
 app.whenReady().then(() => {
   require('./updates.cjs').registerUpdates({ app, ipcMain, currentWindow: () => mainWindow,
     enabled: Boolean(app.isPackaged && (['win32', 'darwin'].includes(process.platform) || process.env.APPIMAGE)),
-    busy: () => Boolean(scanProcess || reportExportInProgress || cloudInstaller.active || backendCommands.pending || activeDeployments.size || [...cloudAuthMap.values()].some(auth => auth.active || auth.children.size)) });
+    busy: () => Boolean(scanProcess || reportExportInProgress || cloudInstaller.active || activeMutations || backendCommands.pending || activeDeployments.size || [...cloudAuthMap.values()].some(auth => auth.active || auth.children.size)) });
   createWindow();
 
   // On macOS, re-create window when dock icon is clicked
@@ -692,6 +709,11 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', event => {
   if (cloudInstaller.active) { event.preventDefault(); return; }
+  if (!allowCloudExit && (activeDeployments.size || activeMutations) && mainWindow && !mainWindow.isDestroyed()) {
+    event.preventDefault();
+    mainWindow.close();
+    return;
+  }
   killScanProcess();
   backendCommands.stop();
   for (const auth of cloudAuthMap.values()) {

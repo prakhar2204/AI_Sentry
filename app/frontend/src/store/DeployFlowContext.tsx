@@ -42,6 +42,7 @@ export type DeployFlowAction =
   | { type: "SET_LOADING";       loading: boolean }
   | { type: "SET_ERROR";         error: string }
   | { type: "CLEAR_ERROR" }
+  | { type: "RESUME"; id: string }
   | { type: "RESET" };
 
 // ─────────────────────────────────────────────
@@ -56,9 +57,13 @@ function deployFlowReducer(
     case "SET_STEP":
       return { ...state, step: action.step, error: null };
 
+    case "RESUME":
+      return { ...state, resumeId: action.id, step: "auth" };
+
     case "SET_PROVIDER":
       return {
         ...state,
+        resumeId: undefined,
         provider:    action.provider,
         credentials: {},
         config:      {},

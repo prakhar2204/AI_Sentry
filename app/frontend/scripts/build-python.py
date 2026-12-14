@@ -233,8 +233,10 @@ def build(onefile: bool = True) -> int:
 
     # Frozen local_model_server resolves ../bin from its module location. Include
     # the runtime binaries there, excluding unrelated developer output files.
+    if os.name == 'nt' and not (BACKEND_DIR / 'bin' / 'llama-server.exe').is_file():
+        raise FileNotFoundError('Missing Windows inference runtime: bin/llama-server.exe')
     for binary in sorted((BACKEND_DIR / 'bin').glob('*')):
-        if binary.is_file() and binary.suffix.lower() in ('.exe', '.dll'):
+        if binary.is_file() and (binary.name.lower() == 'llama-server.exe' or binary.suffix.lower() == '.dll'):
             cmd += ['--add-data', f'{binary}{os.pathsep}bin']
 
     # Bundle garak's data files (YAML configs, JSON prompts, text resources)

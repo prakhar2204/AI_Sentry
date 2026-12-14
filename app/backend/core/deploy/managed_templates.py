@@ -48,6 +48,7 @@ def bootstrap_template(name):
                     {'Name': 'IMAGE', 'Value': sub('${Repository.RepositoryUri}:model')} ]}}},
     }
     return {'AWSTemplateFormatVersion': '2010-09-09', 'Resources': resources, 'Outputs': {
+        'BuildRole': {'Value': attr('BuildRole', 'Arn')},
         'Bucket': {'Value': ref('Source')}, 'Image': {'Value': sub('${Repository.RepositoryUri}:model')},
         'Role': {'Value': attr('ServeRole', 'Arn')}, 'BuildProject': {'Value': ref('Build')}}}
 

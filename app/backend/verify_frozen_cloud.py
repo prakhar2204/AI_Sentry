@@ -12,7 +12,7 @@ from core.deploy.cloud_environment import cloud_environment
 from core.deploy.cloud_environment import run_external
 from core.report_document import APP_VERSION
 
-assert APP_VERSION == '2.0.1', APP_VERSION
+assert APP_VERSION == '2.1.0', APP_VERSION
 assert {'aws', 'azure', 'gcp'} <= MANAGED_ENGINES.keys()
 real_versions = {}
 with tempfile.TemporaryDirectory(prefix='sentryphi-frozen-cloud-') as directory:

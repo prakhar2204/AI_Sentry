@@ -3,3 +3,20 @@
 .model-cloud-grid input, .model-cloud-grid select { width: 100%; margin-top: 6px; }
 .model-cloud-grid p, .model-cloud-grid li { overflow-wrap: anywhere; }
 @media (max-width: 900px) { .model-cloud-grid { grid-template-columns: 1fr; } }
+
+.deploy-flow.model-cloud { width: 100%; max-width: 1140px; gap: 16px; }
+.model-cloud-grid .deploy-flow__panel { gap: 15px; padding: 22px; }
+.model-cloud-grid header p, .model-cloud-grid small { font-size: 13px; line-height: 1.5; }
+.model-cloud-grid header h2 { font-size: 20px; margin-bottom: 4px; }
+.model-cloud-grid .button { min-height: 42px; white-space: normal; }
+.model-cloud-grid .button--primary { margin-top: auto; }
+.model-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.model-fields label { min-width: 0; justify-content: space-between; }
+.model-quote { padding: 16px; border-radius: 10px; background: var(--accent-primary-subtle); font-variant-numeric: tabular-nums; }
+.model-quote strong { display: block; font-size: 22px; line-height: 1.25; }
+.model-quote span, .model-quote p, .model-quote dl { font-size: 13px; line-height: 1.65; }
+.model-quote dl { border-top: 1px solid var(--border-strong); padding-top: 8px; margin-top: 10px; }
+.model-quote dl div { display: flex; justify-content: space-between; }
+.model-cost-inputs summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.model-cost-inputs label { margin-top: 12px; }
+.model-cost-inputs ul { padding-left: 16px; margin-top: 12px; font-size: 13px; }

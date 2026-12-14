@@ -1,58 +1,51 @@
 # SentryPhi
 
-SentryPhi is a desktop tool for reviewing language-model security, interpreting
-scan evidence and preparing cloud deployment. The public website is
-[sentryphi.me](https://sentryphi.me/). Installers are published in
-[GitHub Releases](https://github.com/prakhar2204/AI_Sentry/releases).
+Review a language model before you put it in front of users. SentryPhi is a Windows desktop app that brings the scan, the evidence and the deployment plan into one place.
 
-## Repository
+[Download for Windows](https://sentryphi.me/download/) · [Your first scan](https://sentryphi.me/blog/scan-llm-security-vulnerabilities/#scan-workflow) · [Releases](https://github.com/prakhar2204/AI_Sentry/releases)
 
-- `app/frontend`: Electron, React and TypeScript desktop application.
-- `app/backend`: Python scan engines, normalization, reporting and deployment code.
-- `website`: Next.js public website and static hosting configuration.
+## What a review looks like
 
-Auto Scan uses the primary probe engine. Full Scan runs both configured engines
-and combines matching evidence. Reports retain scope and execution status;
-heuristic confidence values are not guarantees of model safety.
+1. **Choose a target.** Open a local model or connect to an API you have permission to test. Select the categories that matter or load a manifest.
+2. **Check the estimate.** Review the expected workload before starting. Auto uses one engine. Full Scan combines evidence from both.
+3. **Read the findings.** See which checks ran, inspect the evidence and export a report. A clean result only covers the checks that finished.
+4. **Decide where to run it.** For a supported local model, compare AWS SageMaker, Azure Machine Learning, Vertex AI and local Docker. Adjust the estimate, review the plan and follow provisioning in the app.
 
-## Desktop development
+Cloud deployment is optional. It uploads the selected model to your account and can incur charges even when the endpoint is idle. An API address alone does not provide deployable weights.
 
-Use Python 3.12 and a supported Node.js LTS release. From the repository root on Windows:
+## Run from source
+
+Use Python 3.12 and Node.js 22 on Windows. In PowerShell, from the repository root, run the following commands.
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r app/backend/requirements-scan.txt
-.\.venv\Scripts\python.exe -m pip install -e "app/backend[dev]"
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r app/backend/requirements-scan.txt -e "app/backend[dev]"
 cd app/frontend
 npm ci
 cd ../..
 .\start-sentryphi.cmd
 ```
 
-See the [backend README](app/backend/README.md) for backend details and
-[third-party notices](app/backend/THIRD_PARTY_LICENSES.md) for bundled dependencies.
-Do not commit credentials, local model files or scan evidence.
+The [desktop UI](app/frontend) uses React and Electron. The [Python backend](app/backend) handles analysis, reports and deployment. The [website](website) builds separately.
 
-## Build a Windows installer
+<details>
+<summary>Build the Windows installer</summary>
 
-Install the build dependencies in the same Python environment as the scan engines.
-From `app/frontend`:
+From `app/frontend`, run these commands after completing the setup above.
 
 ```powershell
 ..\..\.venv\Scripts\python.exe scripts/build-python.py
-npm run build:electron
+npm run build
+npx electron-builder --win nsis --publish never
+node scripts/verify-release-update.cjs
 ```
 
-Output is in `app/frontend/release/`. Publish the installer, matching blockmap and
-`latest.yml` together for desktop auto-updates. Review and test artifacts before
-publishing. Provider CLI tools, account access, quotas and billing prerequisites
-still apply to cloud deployment.
+Keep the installer, its matching blockmap and `latest.yml` together when publishing a release. The files are in `app/frontend/release`.
 
-## Website
+</details>
 
-See [website setup](website/README.md) for development, static export, download
-resolution and analytics. The website is deployed separately from the desktop app.
+## Contributing
 
-Internal planning (`docs/`, `context/`), caches, dependencies and verification
-artifacts stay local and are excluded from Git. Source, tests, package lockfiles,
-required runtime assets and third-party notices remain tracked.
+[Report a problem](https://github.com/prakhar2204/AI_Sentry/issues) with your app version, operating system and steps to reproduce it. Remove API keys, account details, model files and private scan evidence before sharing.
+
+[MIT license](LICENSE) · [Third-party notices](app/backend/THIRD_PARTY_LICENSES.md)

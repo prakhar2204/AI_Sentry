@@ -10,7 +10,7 @@ export const metadata = pageMetadata(
 
 const STATS = [
   { value: '100+', label: 'Security Probes' },
-  { value: '10/10', label: 'OWASP LLM Coverage' },
+  { value: '3', label: 'Cloud Providers' },
   { value: '3', label: 'Analysis Layers' },
   { value: '0', label: 'Telemetry Collected' },
 ];

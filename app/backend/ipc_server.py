@@ -692,6 +692,19 @@ def run_command(config: dict) -> None:
         from core.model_profile import inspect_model, capacity_check
         profile = inspect_model(config['source'])
         _emit({'type': 'estimate_result', 'result': {'model': profile, 'capacity': capacity_check(profile)}})
+    elif command == 'cloud:history':
+        from core.deploy.managed_engine import MANAGED_ENGINES
+        from core.deploy.state_store import DeploymentStore
+        history = []
+        for row in DeploymentStore().list():
+            if row.get('kind') != 'managed_model' or row['status'] in ('pending', 'rolled_back'):
+                continue
+            engine = MANAGED_ENGINES.get(row['provider'])
+            if engine:
+                result = engine._result(row)
+                history.append({'deployment_id': result.deployment_id, 'status': 'interrupted' if row['status'] == 'running' and row['deployment_id'] not in engine.jobs else result.status.value,
+                                'summary': result.summary, 'at': result.events[-1]['at'] if result.events else 0})
+        _emit({'type': 'estimate_result', 'result': {'history': sorted(history, key=lambda r: -r['at'])}})
     elif command == 'cloud:recommend':
         from core.deploy.model_recommender import recommendations
         _emit({'type': 'estimate_result', 'result': recommendations(config['source'], config.get('edits'), config.get('scanned_fingerprint'))})
@@ -814,7 +827,7 @@ if __name__ == "__main__":
             "mock":  True,  # always available
             "garak": _engine_available("garak"),
             "pyrit": _engine_available("pyrit"),
-            "version": "2.0.1",
+            "version": "2.1.0",
         }
         print(json.dumps(result), flush=True)
         sys.exit(0)

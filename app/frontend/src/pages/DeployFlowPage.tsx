@@ -10,6 +10,7 @@
  * No fetch() or direct cloud SDK calls from this file.
  */
 
+import { DeploymentDetails } from './DeploymentDetails';
 import React, { useCallback } from "react";
 import { useDeployFlow } from "../store/DeployFlowContext";
 import { useReportContext } from "../store/ReportContext";
@@ -36,6 +37,7 @@ import { cloudAuth } from "../services/cloudAuthService";
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function StepIndicator({ step, error = false }: { step: DeployFlowStep; error?: boolean }) {
+  const { state } = useDeployFlow();
   const steps: { id: DeployFlowStep; label: string }[] = [
     { id: "provider_select", label: "Provider" },
     { id: "auth",            label: "Sign In" },
@@ -46,6 +48,10 @@ function StepIndicator({ step, error = false }: { step: DeployFlowStep; error?: 
     { id: "deploying",       label: "Deploy" },
     { id: "complete",        label: "Done" },
   ];
+  if ('deployment_mode' in state.config && state.config.deployment_mode === 'managed_model') {
+    steps.splice(2, 1);
+    steps[0].label = 'Settings';
+  }
   const activeIdx = steps.findIndex((s) => s.id === (step === "setup_required" ? "dry_run" : step));
 
   return (
@@ -103,10 +109,11 @@ function AuthStep({ onEdit }: { onEdit?: () => void }) {
   const provider = state.provider!;
   async function afterLogin(credentials: Record<string, string>) {
     dispatch({ type: 'SET_CREDENTIALS', credentials });
-    if (state.deployResult) {
+    const resume = state.deployResult?.deployment_id || state.resumeId;
+    if (resume) {
       dispatch({ type: 'SET_LOADING', loading: true });
       try {
-        const result = await getDeploymentStatus(provider, state.deployResult.deployment_id, credentials);
+        const result = await getDeploymentStatus(provider, resume, credentials);
         dispatch({ type: 'SET_DEPLOY_RESULT', result: { ...result, endpoint_url: result.endpoint_url || '' } });
       } catch (error) { dispatch({ type: 'SET_ERROR', error: String(error) }); }
       return;
@@ -121,9 +128,10 @@ function AuthStep({ onEdit }: { onEdit?: () => void }) {
   }
   if (provider === "private") return <div className="deploy-flow__panel">
     <h2>Private deployment</h2>
-    <p>Build and start the scanned model using local Docker. The endpoint will bind to this computer only.</p>
+    <p>{state.resumeId ? 'Review the recorded Docker resources on this computer.' : 'Build and start the scanned model using local Docker. The endpoint will bind to this computer only.'}</p>
     <button className="deploy-flow__btn deploy-flow__btn--primary"
-      onClick={() => afterLogin({})}>Prepare deployment</button>
+      disabled={state.isLoading} onClick={() => afterLogin({})}>{state.resumeId ? 'Open deployment record' : 'Prepare deployment'}</button>
+    {onEdit && <button className="deploy-flow__btn" onClick={onEdit} disabled={state.isLoading}>Back</button>}
   </div>;
   return <CloudLoginPanel key={provider} provider={provider}
     initialRegion={"region" in state.config ? state.config.region : undefined}
@@ -237,7 +245,7 @@ function PlanReviewStep({ onEdit }: { onEdit?: () => void }) {
         <span className="deploy-plan__cost-label">Estimated Monthly Cost</span>
         <span className="deploy-plan__cost-range">
           {cost?.low_usd != null && cost?.high_usd != null
-            ? `$${cost.low_usd} – $${cost.high_usd} / mo` : "Not estimated"}
+            ? cost.low_usd === cost.high_usd ? `$${cost.low_usd.toFixed(2)} / mo` : `$${cost.low_usd} – $${cost.high_usd} / mo` : "Not estimated"}
         </span>
         {cost?.note && <p>{cost.note}</p>}
       </div>
@@ -274,7 +282,7 @@ function PlanReviewStep({ onEdit }: { onEdit?: () => void }) {
       )}
 
       <div className="deploy-flow__actions">
-        <button
+        <button disabled={state.isLoading}
           id="deploy-plan-back"
           className="deploy-flow__btn deploy-flow__btn--ghost"
           onClick={onEdit || (() => dispatch({ type: "SET_STEP", step: "config" }))}
@@ -333,6 +341,7 @@ function ConfirmStep() {
         <dt>Region</dt><dd>{state.plan?.region}</dd>
       </dl>}
 
+      {state.plan?.estimated_cost?.low_usd != null && <p>Estimated monthly cost <strong>${state.plan.estimated_cost.low_usd.toFixed(2)}</strong> · {state.plan.estimated_cost.note}</p>}
       {dryRun.warnings.length > 0 && (
         <div className="deploy-confirm__warnings">
           <strong>⚠️ Warnings ({dryRun.warnings.length})</strong>
@@ -369,11 +378,11 @@ function ConfirmStep() {
         </button>
         <button
           id="deploy-confirm-execute"
-          className="deploy-flow__btn deploy-flow__btn--danger"
+          className="deploy-flow__btn deploy-flow__btn--primary"
           disabled={!confirmed || state.isLoading}
           onClick={handleDeploy}
         >
-          🚀 Deploy Now
+          Deploy Now
         </button>
       </div>
     </div>
@@ -406,31 +415,37 @@ function ProviderSetupStep() {
 
 function DeployingStep() {
   const { state, dispatch } = useDeployFlow();
+  const [warning, setWarning] = React.useState('');
+  const id = state.deployResult?.deployment_id;
   React.useEffect(() => {
-    const id = state.deployResult?.deployment_id;
-    if (!id || !state.provider) return;
+    const provider = state.provider;
+    if (!id || !provider) return;
     let cancelled = false;
-    const timer = setTimeout(async () => {
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
       try {
-        const result = await getDeploymentStatus(state.provider!, id, state.credentials);
-        if (!cancelled) dispatch({ type: "SET_DEPLOY_RESULT", result: { ...result, endpoint_url: result.endpoint_url || "" } });
-      } catch (error) {
-        if (!cancelled) dispatch({ type: "SET_ERROR", error: String(error) });
+        const result = await getDeploymentStatus(provider, id, state.credentials);
+        if (cancelled) return;
+        setWarning('');
+        dispatch({ type: 'SET_DEPLOY_RESULT', result: { ...result, endpoint_url: result.endpoint_url || '' } });
+        if (result.status === 'running' || result.status === 'pending') timer = setTimeout(poll, 2000);
+      } catch {
+        if (cancelled) return;
+        setWarning('Status temporarily unavailable. Retrying in five seconds. Provisioning may still be running.');
+        timer = setTimeout(poll, 5000);
       }
-    }, 5000);
+    };
+    timer = setTimeout(poll, 1500);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [state.deployResult, state.provider, state.credentials, dispatch]);
-  return (
-    <div className="deploy-flow__panel deploy-flow__panel--centered">
-      <div className="deploy-deploying__spinner" />
-      <h2 className="deploy-flow__panel-title">Deploying…</h2>
-      <p className="deploy-flow__panel-desc">
-        Provisioning your model endpoint. This may take a few minutes.
-      </p>
-      <p className="deploy-flow__panel-desc" role="status" aria-live="polite">{state.deployResult?.message}</p>
-      {state.deployResult && <code>Deployment ID: {state.deployResult.deployment_id}</code>}
-    </div>
-  );
+  }, [id, state.provider, state.credentials, dispatch]);
+  return <div className="deploy-flow__panel">
+    <h2 className="deploy-flow__panel-title">Deployment in progress</h2>
+    <progress aria-label="Provisioning" style={{width: '100%'}} />
+    {warning && <p role="alert">{warning}</p>}
+    {state.deployResult ? <DeploymentDetails result={state.deployResult} /> :
+      <p role="status">Verifying the account and deployment plan…</p>}
+    <p>Keep SentryPhi open. Uploads and image builds can take several minutes between updates.</p>
+  </div>;
 }
 
 // ── Complete step ─────────────────────────────────────────────────────────────
@@ -451,16 +466,15 @@ function CompleteStep({ onEdit }: { onEdit?: () => void }) {
           <code className="deploy-complete__endpoint-url">{result.endpoint_url}</code>
         </div>
       )}
-      <p className="deploy-flow__panel-desc">
-        {result.message} · {result.resources.length} resource(s) created.
-      </p>
+      <DeploymentDetails result={result} />
       {result.status !== "rolled_back" && <DeploymentRecovery />}
       <button
+        disabled={state.isLoading}
         id="deploy-complete-reset"
         className="deploy-flow__btn deploy-flow__btn--ghost"
         onClick={() => { dispatch({ type: "RESET" }); onEdit?.(); }}
       >
-        Start New Deployment
+        {state.resumeId ? 'Back to input' : 'Start New Deployment'}
       </button>
     </div>
   );
@@ -477,8 +491,8 @@ function ErrorStep({ onEdit }: { onEdit?: () => void }) {
         {state.deployResult ? 'Deployment needs attention' : 'Setup needs attention'}
       </h2>
       <p className="deploy-error__message">{state.error}</p>
-      {state.deployResult && <DeploymentRecovery />}
-      <div className="deploy-flow__actions">
+      {state.deployResult && <><DeploymentDetails result={state.deployResult} /><DeploymentRecovery /></>}
+      <fieldset disabled={state.isLoading} className="deploy-flow__actions" style={{border: 0}}>
         {state.provider !== 'private' && <button className="deploy-flow__btn deploy-flow__btn--primary"
           onClick={() => dispatch({ type: 'SET_STEP', step: 'auth' })}>Sign in again to resume</button>}
         <button
@@ -486,7 +500,7 @@ function ErrorStep({ onEdit }: { onEdit?: () => void }) {
           className="deploy-flow__btn deploy-flow__btn--secondary"
           onClick={onEdit || (() => dispatch({ type: "SET_STEP", step: "config" }))}
         >
-          ← Back to Settings
+          {state.resumeId ? 'Back to input' : '← Back to Settings'}
         </button>
         <button
           id="deploy-error-reset"
@@ -495,7 +509,7 @@ function ErrorStep({ onEdit }: { onEdit?: () => void }) {
         >
           Start Over
         </button>
-      </div>
+      </fieldset>
     </div>
   );
 }
@@ -507,6 +521,7 @@ function DeploymentRecovery() {
   async function refresh(deleting = false) {
     if (!state.deployResult || !state.provider) return;
     setBusy(true);
+    dispatch({type: 'SET_LOADING', loading: true});
     try {
       if (deleting) {
         const result = await rollbackDeployment(state.provider, state.deployResult.deployment_id, state.credentials);
@@ -517,9 +532,8 @@ function DeploymentRecovery() {
     } catch (error) { dispatch({ type: "SET_ERROR", error: String(error) }); }
     finally { setBusy(false); }
   }
-  return <div>
-    <p>Deployment ID: <code>{state.deployResult?.deployment_id}</code></p>
-    <button className="deploy-flow__btn" disabled={busy} onClick={() => refresh()}>Refresh deployment status</button>
+  return <div className="job-actions">
+    <button className="deploy-flow__btn" disabled={busy} onClick={() => refresh()}>{busy ? 'Working…' : 'Refresh local record'}</button>
     <label><input type="checkbox" checked={remove} disabled={busy}
       onChange={e => setRemove(e.target.checked)} /> Remove resources created by this deployment</label>
     <button className="deploy-flow__btn deploy-flow__btn--danger" disabled={!remove || busy}
@@ -552,13 +566,14 @@ export default function DeployFlowPage({ onEdit }: { onEdit?: () => void }) {
     <div className="deploy-flow">
       <div className="deploy-flow__header">
         <h1 className="deploy-flow__title">
-          Deploy Your AI Model
+          {state.resumeId ? 'Review deployment' : 'Deploy Your AI Model'}
         </h1>
         <p className="deploy-flow__subtitle">
-          Secure, guided deployment with settings recommended from your scan results.
+          {state.resumeId ? 'View the last recorded status and review resources before making changes.' :
+            'Review the plan for your scanned model and confirm where it will run.'}
         </p>
       </div>
-      <StepIndicator step={state.step === 'error' ? state.errorAt || 'auth' : state.step} error={state.step === 'error'} />
+      {!state.resumeId && <StepIndicator step={state.step === 'error' ? state.errorAt || 'auth' : state.step} error={state.step === 'error'} />}
       <div className="deploy-flow__content">
         {renderStep()}
       </div>

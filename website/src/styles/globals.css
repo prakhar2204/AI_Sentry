@@ -12,6 +12,9 @@
 }
 
 html {
+  --button-blue: #205bc9;
+  --button-blue-hover: #194ba9;
+  scroll-padding-top: 84px;
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

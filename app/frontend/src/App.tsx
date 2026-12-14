@@ -15,7 +15,7 @@
 
 import React, { useState, useCallback } from "react";
 import { ScanProvider, useScanContext } from "./store/ScanContext";
-import { ReportProvider } from "./store/ReportContext";
+import { ReportProvider, useReportContext } from "./store/ReportContext";
 import { useNavigation, type ScreenId } from "./hooks/useNavigation";
 import { AgreementPage } from "./pages/AgreementPage";
 import { InputPage } from "./pages/InputPage";
@@ -36,6 +36,7 @@ import { UpdateSettings } from "./components/layout/UpdateSettings";
 import { ThemeToggle } from "./components/layout/ThemeToggle";
 import { Logo } from "./components/Logo";
 import { isElectron } from "./utils/platform";
+import { DeploymentHistory } from './pages/DeploymentDetails';
 import { ModelCloudPage } from './pages/ModelCloudPage';
 import type { CloudDeployConfig } from "./services/deployIpcTypes";
 
@@ -67,9 +68,12 @@ const STEP_NAV_SCREENS = new Set([
 
 function ScreenRouter() {
   const { currentScreen, navigateTo } = useNavigation();
-  const { state } = useScanContext();
-  const { state: plannedDeployment } = useDeployContext();
-  const { dispatch: deployDispatch } = useDeployFlow();
+  const { state, dispatch: scanDispatch } = useScanContext();
+  const { dispatch: reportDispatch } = useReportContext();
+  const { state: plannedDeployment, dispatch: planDispatch } = useDeployContext();
+  const { state: flow, dispatch: deployDispatch } = useDeployFlow();
+  const locked = state.scan_active || currentScreen === 'scan' ||
+    (currentScreen === 'deploy-flow' && (flow.step === 'deploying' || flow.isLoading));
   const [completedScreens, setCompletedScreens] = useState<string[]>([]);
 
   // Track completed screens when navigating forward
@@ -86,14 +90,29 @@ function ScreenRouter() {
     [currentScreen, navigateTo]
   );
 
-  // Navigation protection: block StepNav clicks during active scan
+  const newScan = useCallback(() => {
+    scanDispatch({ type: 'RESET_SCAN' });
+    reportDispatch({ type: 'CLEAR_REPORT' });
+    planDispatch({ type: 'RESET_DEPLOY' });
+    deployDispatch({ type: 'RESET' });
+    setCompletedScreens([]);
+    navigateTo('input');
+  }, [scanDispatch, reportDispatch, planDispatch, deployDispatch, navigateTo]);
+
+  // Editing an earlier step invalidates downstream results and confirmation.
   const handleStepNavClick = useCallback(
     (screenId: string) => {
-      // Block all navigation while scan is active
-      if (state.scan_active) return;
+      if (locked || screenId === 'scan' || !completedScreens.includes(screenId)) return;
+      if (screenId === 'input') return newScan();
+      if (screenId === 'config' || screenId === 'confirm') {
+        reportDispatch({ type: 'CLEAR_REPORT' });
+        planDispatch({ type: 'RESET_DEPLOY' });
+        deployDispatch({ type: 'RESET' });
+        setCompletedScreens(screenId === 'config' ? ['input'] : ['input', 'config']);
+      }
       navigateTo(screenId as ScreenId);
     },
-    [state.scan_active, navigateTo]
+    [locked, completedScreens, newScan, navigateTo, reportDispatch, planDispatch, deployDispatch]
   );
 
   React.useEffect(() => {
@@ -149,7 +168,7 @@ function ScreenRouter() {
             onDeploy={() => handleNavigate('deploy-config')}
             onViewActions={() => handleNavigate("actions")}
             onExport={() => handleNavigate("export")}
-            onNewScan={() => navigateTo("input")}
+            onNewScan={newScan}
           />
         );
 
@@ -208,7 +227,11 @@ function ScreenRouter() {
         );
 
       case "deploy-flow":
-        return <DeployFlowPage onEdit={() => navigateTo('deploy-config')} />;
+        return <DeployFlowPage onEdit={() => {
+          const destination = flow.resumeId ? 'input' : 'deploy-config';
+          deployDispatch({type: 'RESET'});
+          navigateTo(destination);
+        }} />;
 
       default:
         return <PlaceholderPage name="Unknown Screen" />;
@@ -224,6 +247,12 @@ function ScreenRouter() {
             </div>
             <div className="app-shell__controls">
             {!isElectron() && <small>Browser preview</small>}
+            {currentScreen === 'input' && isElectron() && <DeploymentHistory onOpen={entry => {
+              deployDispatch({ type: 'SET_PROVIDER', provider: entry.summary.provider });
+              deployDispatch({ type: 'SET_CONFIG', config: { region: entry.summary.region } });
+              deployDispatch({ type: 'RESUME', id: entry.deployment_id });
+              navigateTo('deploy-flow');
+            }} />}
             <UpdateSettings startup={currentScreen === "agree" || currentScreen === "input"} />
             <ThemeToggle />
           </div>
@@ -233,6 +262,7 @@ function ScreenRouter() {
         <StepNav
           steps={WIZARD_STEPS}
           activeScreenId={currentScreen}
+          locked={locked}
           completedScreenIds={completedScreens}
           onNavigate={handleStepNavClick}
         />
