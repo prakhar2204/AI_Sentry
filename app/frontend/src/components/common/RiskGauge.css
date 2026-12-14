@@ -1,0 +1,15 @@
+﻿/* Protect geometry from the legacy combined fill/stroke selectors. */
+.risk-gauge { --risk-color: var(--fg-muted); }
+.risk-gauge--low { --risk-color: var(--status-info); }
+.risk-gauge--medium { --risk-color: var(--status-warning); }
+.risk-gauge--high, .risk-gauge--critical { --risk-color: var(--status-error); }
+.risk-gauge.risk-gauge .risk-gauge__svg { display: block; max-width: 100%; height: auto; overflow: hidden; }
+.risk-gauge.risk-gauge .risk-gauge__track { fill: none; stroke: var(--border-default); }
+.risk-gauge.risk-gauge .risk-gauge__fill { fill: none; stroke: var(--risk-color); filter: none; }
+.risk-gauge.risk-gauge .risk-gauge__label { fill: var(--fg-default); stroke: none; font-variant-numeric: tabular-nums; }
+.risk-gauge.risk-gauge .risk-gauge__sublabel { fill: var(--fg-muted); letter-spacing: 0; text-transform: none; }
+.risk-gauge.risk-gauge .risk-gauge__level { fill: var(--risk-color); font-weight: 600; letter-spacing: 0.05em; }
+@media (prefers-reduced-motion: reduce) {
+  .risk-gauge.risk-gauge .risk-gauge__fill { transition: none !important; }
+}
+

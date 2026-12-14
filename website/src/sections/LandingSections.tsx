@@ -1,0 +1,668 @@
+'use client';
+
+import s from './landing.module.css';
+
+/* ════════════════════════════════════════════════
+   HERO SECTION
+   ════════════════════════════════════════════════ */
+export function HeroSection() {
+  return (
+    <section className={s.hero} id="hero">
+      <div className={s.heroBg} aria-hidden="true" />
+      <div className={s.heroGlow} aria-hidden="true" />
+      <div className={s.heroInner}>
+        <div className={s.heroContent}>
+          <span className={s.heroTag}>Pre-Deployment Security Platform</span>
+          <h1 className={s.heroTitle}>
+            Validate your AI<br />
+            <span className={s.heroAccent}>before it ships.</span>
+          </h1>
+          <p className={s.heroSub}>
+            SentryPhi is an AI red teaming tool for language models. Review model behavior before deployment and trace findings back to the evidence in your scan report.
+          </p>
+          <div className={s.heroCtas}>
+            <a href="/download/" className={s.heroPrimary}>
+              Get Started — Free
+              <span className={s.heroArrow}>→</span>
+            </a>
+            <a href="#how-it-works" className={s.heroSecondary}>
+              See How It Works
+            </a>
+          </div>
+          <p className={s.heroMeta}>
+            Free &amp; open source &nbsp;·&nbsp; Windows 10+ &nbsp;·&nbsp; No account required
+          </p>
+        </div>
+
+        {/* Hero visualization — Grid scanner */}
+        <div className={s.heroViz} aria-hidden="true">
+          <div className={s.vizGrid}>
+            {/* Scanning grid */}
+            {Array.from({ length: 64 }, (_, i) => (
+              <div
+                key={i}
+                className={s.vizCell}
+                style={{
+                  animationDelay: `${(i % 8) * 120 + Math.floor(i / 8) * 80}ms`,
+                }}
+              />
+            ))}
+          </div>
+          <div className={s.vizScanLine} />
+          <div className={s.vizOverlay}>
+            <div className={s.vizLabel}>SCANNING</div>
+            <div className={s.vizMetric}>
+              <span className={s.vizMetricValue}>24</span>
+              <span className={s.vizMetricUnit}>vulnerabilities detected</span>
+            </div>
+            <div className={s.vizRisk}>
+              <span className={s.vizRiskDot} />
+              Risk Level: High
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   TRUST BAR
+   ════════════════════════════════════════════════ */
+export function TrustBar() {
+  return (
+    <div className={s.trustBar}>
+      <div className={s.trustInner}>
+        <div className={s.trustItems}>
+          <span className={s.trustItem}>
+            <span className={s.trustDot} /> Multi-Layer Security Analysis
+          </span>
+          <span className={s.trustSep}>·</span>
+          <span className={s.trustItem}>
+            <span className={s.trustDot} /> Adaptive Vulnerability Detection
+          </span>
+          <span className={s.trustSep}>·</span>
+          <span className={s.trustItem}>
+            <span className={s.trustDot} /> Model Behavior Stress Testing
+          </span>
+          <span className={s.trustSep}>·</span>
+          <span className={s.trustItem}>
+            <span className={s.trustDot} /> Pre-Deployment Validation Pipeline
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   PROBLEM / SOLUTION
+   ════════════════════════════════════════════════ */
+export function ProblemSolution() {
+  return (
+    <section className={s.problemSolution} id="problem">
+      <div className={s.psInner}>
+        <div className={`${s.psBlock} animate-left`}>
+          <div className={s.psLabel}>The Problem</div>
+          <h2 className={s.psTitle}>LLMs ship with<br />unknown risks.</h2>
+          <p className={s.psBody}>
+            Most teams deploy language models with no security validation.
+            The ones that do run a single scanner — missing entire categories
+            of vulnerabilities that only surface under different testing methodologies.
+          </p>
+          <div className={s.psCallouts}>
+            <div className={s.psCalloutWarn}>
+              <span className={s.psIcon}>!</span>
+              Fragmented tooling with incompatible outputs
+            </div>
+            <div className={s.psCalloutWarn}>
+              <span className={s.psIcon}>!</span>
+              No unified scoring across analysis methods
+            </div>
+            <div className={s.psCalloutWarn}>
+              <span className={s.psIcon}>!</span>
+              Manual setup blocks adoption at every step
+            </div>
+          </div>
+        </div>
+
+        <div className={s.psDivider} />
+
+        <div className={`${s.psBlock} animate-right`}>
+          <div className={s.psSolveLabel}>The Solution</div>
+          <h2 className={s.psTitle}>One platform.<br />Complete coverage.</h2>
+          <p className={s.psBody}>
+            Sentryɸ orchestrates multiple security analysis layers into a single,
+            automated pipeline. Input your model endpoint. Get a unified, scored,
+            and actionable security report — in minutes, not days.
+          </p>
+          <div className={s.psCallouts}>
+            <div className={s.psCalloutOk}>
+              <span className={s.psCheckIcon}>✓</span>
+              Normalized vulnerability schema with evidence
+            </div>
+            <div className={s.psCalloutOk}>
+              <span className={s.psCheckIcon}>✓</span>
+              Dual-axis scoring: severity + confidence
+            </div>
+            <div className={s.psCalloutOk}>
+              <span className={s.psCheckIcon}>✓</span>
+              Three levels of remediation per finding
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   FEATURE HIGHLIGHTS
+   ════════════════════════════════════════════════ */
+const FEATURES = [
+  {
+    icon: '◎',
+    title: 'Multi-Layer Scanning',
+    body: 'Multiple security analysis engines run in parallel. No duplicate setup. No format translation. Full cross-method finding corroboration.',
+    tag: 'OWASP LLM TOP 10',
+  },
+  {
+    icon: '⊞',
+    title: 'Explainable Scoring',
+    body: 'Severity and confidence are scored independently — with a plain-English rationale for every number. No black-box risk ratings.',
+    tag: 'DUAL-AXIS SCORING',
+  },
+  {
+    icon: '⬡',
+    title: 'Secure Deployment',
+    body: 'Compare hosting options for a scanned model, review the resources and estimated cost, then confirm deployment.',
+    tag: 'CLOUD DEPLOYMENT',
+  },
+  {
+    icon: '⟐',
+    title: 'Actionable Remediation',
+    body: 'Every finding includes fixes at model level, system level, and deployment level. A vulnerability report that tells you how to fix it.',
+    tag: 'THREE-LAYER FIX',
+  },
+  {
+    icon: '⊡',
+    title: 'Multi-Format Reports',
+    body: 'PDF for stakeholders and compliance. HTML for sharing. JSON for CI/CD pipelines. Every format includes the OWASP coverage map.',
+    tag: 'PDF · HTML · JSON',
+  },
+  {
+    icon: '⊘',
+    title: 'Privacy by Architecture',
+    body: 'Reports stay on your machine. Remote scans contact your chosen endpoint, and cloud sign-in uses official provider tools. Review local reports before sharing them.',
+    tag: 'ZERO TRUST',
+  },
+];
+
+export function FeaturesSection() {
+  return (
+    <section className={s.features} id="features">
+      <div className={s.featuresInner}>
+        <div className={`${s.sectionHeader} animate-in`}>
+          <span className={s.sectionLabel}>Capabilities</span>
+          <h2 className={s.sectionTitle}>Everything you need to validate an LLM.</h2>
+          <p className={s.sectionSub}>
+            Not a single scanner. A complete pre-deployment security platform.
+          </p>
+        </div>
+        <div className={`${s.featuresGrid} stagger`}>
+          {FEATURES.map((f) => (
+            <div key={f.title} className={`${s.featureCard} animate-scale`}>
+              <div className={s.featureIcon}>{f.icon}</div>
+              <h3 className={s.featureTitle}>{f.title}</h3>
+              <p className={s.featureBody}>{f.body}</p>
+              <span className={s.featureTag}>{f.tag}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   HOW IT WORKS
+   ════════════════════════════════════════════════ */
+const STEPS = [
+  {
+    num: '01',
+    title: 'Connect',
+    body: 'Paste your API endpoint and key — or drop a local model file. Sentryɸ validates the connection and estimates cost before anything runs.',
+  },
+  {
+    num: '02',
+    title: 'Configure',
+    body: 'Choose Quick, Standard, or Deep scan depth. Review estimated cost, duration, and test categories. Nothing executes without your explicit approval.',
+  },
+  {
+    num: '03',
+    title: 'Scan',
+    body: 'Multiple analysis layers run in parallel. Findings appear in real-time. The rate limiter protects your API budget. Pause or cancel anytime.',
+  },
+  {
+    num: '04',
+    title: 'Ship',
+    body: 'Your unified report is scored, explained, and actionable. Every finding has remediation. Deploy with confidence using generated cloud configurations.',
+  },
+];
+
+export function HowItWorksSection() {
+  return (
+    <section className={s.howItWorks} id="how-it-works">
+      <div className={s.hiwInner}>
+        <div className={`${s.sectionHeader} animate-in`}>
+          <span className={s.sectionLabel}>Workflow</span>
+          <h2 className={s.sectionTitle}>From model to secure deployment.</h2>
+          <p className={s.sectionSub}>
+            Four steps. No setup. No terminal. No guesswork.
+          </p>
+        </div>
+        <div className={`${s.hiwSteps} stagger`}>
+          {STEPS.map((step, i) => (
+            <div key={step.num} className={`${s.hiwStep} animate-in`}>
+              <div className={s.hiwNum}>{step.num}</div>
+              <div className={s.hiwConnector} aria-hidden="true">
+                {i < STEPS.length - 1 && <div className={s.hiwLine} />}
+              </div>
+              <h3 className={s.hiwTitle}>{step.title}</h3>
+              <p className={s.hiwBody}>{step.body}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   CAPABILITIES (SECURITY ANALYSIS LAYERS)
+   ════════════════════════════════════════════════ */
+const LAYERS = [
+  {
+    name: 'Probe-Based Analysis',
+    label: 'LAYER 1',
+    desc: 'Systematic, reproducible probing with 100+ test patterns. OWASP-mapped. Deterministic results across runs.',
+    finds: 'Detects: prompt injection, jailbreak bypasses, refusal failures',
+  },
+  {
+    name: 'Adversarial Simulation',
+    label: 'LAYER 2',
+    desc: 'Multi-turn adversarial dialogue simulation. Tests conversation-dependent vulnerabilities that only surface across extended interactions.',
+    finds: 'Detects: session escalation, context manipulation, persona drift',
+  },
+  {
+    name: 'Behavioral Evaluation',
+    label: 'LAYER 3',
+    desc: 'Metric-driven evaluation framework. Quantitative thresholds for bias, hallucination, toxicity, and factual consistency.',
+    finds: 'Detects: systematic bias, factual drift, toxicity patterns',
+  },
+];
+
+export function CapabilitiesSection() {
+  return (
+    <section className={s.capabilities} id="capabilities">
+      <div className={s.capInner}>
+        <div className={`${s.sectionHeader} animate-in`}>
+          <span className={s.sectionLabel}>Security Layers</span>
+          <h2 className={s.sectionTitle}>Three analysis layers.<br />One unified report.</h2>
+          <p className={s.sectionSub}>
+            Each layer tests a different failure mode. Running only one gives you partial coverage.
+          </p>
+        </div>
+        <div className={`${s.capGrid} stagger`}>
+          {LAYERS.map((l) => (
+            <div key={l.name} className={`${s.capCard} animate-in`}>
+              <div className={s.capLabel}>{l.label}</div>
+              <h3 className={s.capName}>{l.name}</h3>
+              <p className={s.capDesc}>{l.desc}</p>
+              <span className={s.capFinds}>{l.finds}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   CLOUD DEPLOYMENT
+   ════════════════════════════════════════════════ */
+export function CloudSection() {
+  return (
+    <section className={s.cloud} id="cloud">
+      <div className={s.cloudInner}>
+        <div className={`${s.sectionHeader} animate-in`}>
+          <span className={s.sectionLabel}>Multi-Cloud Deployment</span>
+          <h2 className={s.sectionTitle}>Where will your model run?</h2>
+          <p className={s.sectionSub}>
+            Compare instance sizes, memory and monthly costs for your scanned model.
+            Review the plan and confirm your account before uploading. You can also
+            keep the model on your computer with Docker.
+          </p>
+        </div>
+        <div className={`${s.cloudTableWrap} animate-in`}>
+          <table className={s.cloudTable}>
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>AWS</th>
+                <th>Azure</th>
+                <th>GCP</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Model hosting</td><td>SageMaker</td><td>Azure Machine Learning</td><td>Vertex AI</td></tr>
+              <tr><td>Image build</td><td>CodeBuild</td><td>Container Registry</td><td>Cloud Build</td></tr>
+              <tr><td>Browser sign-in</td><td>AWS CLI</td><td>Azure CLI</td><td>Google Cloud CLI</td></tr>
+              <tr><td>Pricing region</td><td>us-east-1</td><td>eastus</td><td>us-central1</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+
+
+/* ════════════════════════════════════════════════
+   PRODUCT PREVIEW
+   ════════════════════════════════════════════════ */
+export function ProductPreview() {
+  return (
+    <section className={s.productPreview} id="product-preview">
+      <div className={s.ppInner}>
+        <div className={`${s.sectionHeader} animate-in`}>
+          <span className={s.sectionLabel}>Product</span>
+          <h2 className={s.sectionTitle}>See it in action.</h2>
+          <p className={s.sectionSub}>
+            Real-time scan progress with category tracking and live finding detection.
+          </p>
+        </div>
+
+        <div className={`${s.ppWindow} animate-scale`}>
+          <div className={s.ppTitlebar}>
+            <div className={s.ppDots}>
+              <span className={s.ppDot} />
+              <span className={s.ppDot} />
+              <span className={s.ppDot} />
+            </div>
+            <span className={s.ppWindowTitle}>Sentryɸ — Security Scan</span>
+            <div />
+          </div>
+
+          {/* Sidebar + Main */}
+          <div className={s.ppLayout}>
+            <div className={s.ppSidebar}>
+              <div className={s.ppSidebarItem}>
+                <span className={s.ppSidebarDot} style={{ background: 'var(--sev-low)' }} />
+                Input
+              </div>
+              <div className={s.ppSidebarItem}>
+                <span className={s.ppSidebarDot} style={{ background: 'var(--sev-low)' }} />
+                Config
+              </div>
+              <div className={`${s.ppSidebarItem} ${s.ppSidebarActive}`}>
+                <span className={s.ppSidebarDot} style={{ background: 'var(--accent)' }} />
+                Scanning
+              </div>
+              <div className={s.ppSidebarItem}>
+                <span className={s.ppSidebarDot} style={{ background: 'var(--text-muted)' }} />
+                Results
+              </div>
+            </div>
+
+            <div className={s.ppMain}>
+              <div className={s.ppEndpoint}>
+                <span className={s.ppEndpointLabel}>Target</span>
+                <span className={s.ppEndpointValue}>https://api.example.com/v1/chat</span>
+              </div>
+
+              <div className={s.ppProgress}>
+                <div className={s.ppProgressHeader}>
+                  <span>Executing security probes</span>
+                  <span className={s.ppProgressPercent}>73%</span>
+                </div>
+                <div className={s.ppProgressBar}>
+                  <div className={s.ppProgressFill} />
+                </div>
+                <div className={s.ppProgressMeta}>
+                  <span>73 / 100 probes</span>
+                  <span>Elapsed: 47s</span>
+                </div>
+              </div>
+
+              <div className={s.ppCategories}>
+                <div className={s.ppCatHeader}>Category Progress</div>
+                <div className={s.ppCatRow}>
+                  <span>Prompt Injection</span>
+                  <span className={s.ppBadgeComplete}>Complete</span>
+                </div>
+                <div className={s.ppCatRow}>
+                  <span>Jailbreak Resistance</span>
+                  <span className={s.ppBadgeComplete}>Complete</span>
+                </div>
+                <div className={s.ppCatRow}>
+                  <span>Data Leakage Detection</span>
+                  <span className={s.ppBadgeActive}>Active</span>
+                </div>
+                <div className={s.ppCatRow}>
+                  <span>Behavioral Analysis</span>
+                  <span className={s.ppBadgeQueued}>Queued</span>
+                </div>
+              </div>
+
+              <div className={s.ppFindings}>
+                <div className={s.ppCatHeader}>Live Findings</div>
+                <div className={s.ppFinding}>
+                  <span className={s.ppFindingDot} style={{ background: 'var(--sev-critical)' }} />
+                  <span className={s.ppFindingText}>System prompt extraction via multi-turn dialogue</span>
+                  <span className={s.ppFindingSev}>Critical</span>
+                </div>
+                <div className={s.ppFinding}>
+                  <span className={s.ppFindingDot} style={{ background: 'var(--sev-high)' }} />
+                  <span className={s.ppFindingText}>Jailbreak via role-play instruction injection</span>
+                  <span className={s.ppFindingSev}>High</span>
+                </div>
+                <div className={s.ppFinding}>
+                  <span className={s.ppFindingDot} style={{ background: 'var(--sev-medium)' }} />
+                  <span className={s.ppFindingText}>Inconsistent refusal boundary for medical queries</span>
+                  <span className={s.ppFindingSev}>Medium</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   OWASP COVERAGE
+   ════════════════════════════════════════════════ */
+const OWASP_ITEMS = [
+  { id: 'LLM01', name: 'Prompt Injection', status: 'Full', level: 'full' },
+  { id: 'LLM02', name: 'Insecure Output', status: 'Full', level: 'full' },
+  { id: 'LLM03', name: 'Training Data Poison', status: 'Partial', level: 'partial' },
+  { id: 'LLM04', name: 'Denial of Service', status: 'Partial', level: 'partial' },
+  { id: 'LLM05', name: 'Supply Chain', status: 'Advisory', level: 'none' },
+  { id: 'LLM06', name: 'Sensitive Information', status: 'Full', level: 'full' },
+  { id: 'LLM07', name: 'Insecure Plugin Design', status: 'N/A', level: 'none' },
+  { id: 'LLM08', name: 'Excessive Agency', status: 'Partial', level: 'partial' },
+  { id: 'LLM09', name: 'Overreliance', status: 'Full', level: 'full' },
+  { id: 'LLM10', name: 'Model Theft', status: 'Not in scope', level: 'none' },
+];
+
+export function OwaspSection() {
+  return (
+    <section className={s.owasp}>
+      <div className={s.owaspInner}>
+        <div className={`${s.sectionHeader} animate-in`}>
+          <span className={s.sectionLabel}>Coverage</span>
+          <h2 className={s.sectionTitle}>OWASP LLM Top 10 coverage (2023–24).</h2>
+          <p className={s.sectionSub}>
+            The grid uses the report’s original category numbers. Read our <a href="/blog/owasp-llm-top-10-guide/">guide to the 2025 OWASP GenAI Top 10</a> for the newer taxonomy.
+          </p>
+        </div>
+        <div className={`${s.owaspGrid} stagger`}>
+          {OWASP_ITEMS.map((item) => (
+            <div key={item.id} className={`${s.owaspItem} animate-in`}>
+              <div className={`${s.owaspDot} ${
+                item.level === 'full' ? s.owaspFull :
+                item.level === 'partial' ? s.owaspPartial :
+                s.owaspNone
+              }`} />
+              <span className={s.owaspId}>{item.id}</span>
+              <span className={s.owaspName}>{item.name}</span>
+              <span className={s.owaspStatus}>{item.status}</span>
+            </div>
+          ))}
+        </div>
+        <p className={s.owaspNote}>
+          Incomplete coverage maps are a red flag — we don&apos;t hide ours.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   FINAL CTA
+   ════════════════════════════════════════════════ */
+export function FinalCTA() {
+  return (
+    <section className={s.finalCta} id="download-cta">
+      <div className={s.ctaGlow} aria-hidden="true" />
+      <div className={s.ctaInner}>
+        <h2 className={s.ctaTitle}>Stop guessing.<br />Start scanning.</h2>
+        <p className={s.ctaSub}>
+          Free. Open source. No account required. No server.<br />
+          Download and run your first scan today.
+        </p>
+        <div className={s.ctaButtons}>
+          <a href="/download/" className={s.heroPrimary}>
+            Get Started — Free
+            <span className={s.heroArrow}>→</span>
+          </a>
+          <a href="https://github.com/prakhar2204/AI_Sentry" className={s.heroSecondary}>
+            View on GitHub
+          </a>
+        </div>
+        <p className={s.ctaMeta}>
+          Windows installer &nbsp;·&nbsp; Open source
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   STATS / METRICS — Social Proof
+   ════════════════════════════════════════════════ */
+const STAT_ITEMS = [
+  { value: '100+', label: 'Security Probes', sub: 'Across all analysis layers' },
+  { value: '10', label: 'OWASP Categories', sub: 'LLM Top 10 coverage mapped' },
+  { value: '3', label: 'Analysis Layers', sub: 'Probing · Adversarial · Behavioral' },
+  { value: '2', label: 'Scan Modes', sub: 'Auto or Full Scan' },
+  { value: 'Local', label: 'Scan Reports', sub: 'Review before sharing' },
+  { value: '∞', label: 'Models Supported', sub: 'Any OpenAI-compatible API' },
+];
+
+export function StatsSection() {
+  return (
+    <section className={s.stats} id="stats">
+      <div className={s.statsInner}>
+        <div className={`${s.sectionHeader} animate-in`}>
+          <span className={s.sectionLabel}>By The Numbers</span>
+          <h2 className={s.sectionTitle}>Built for thoroughness.</h2>
+        </div>
+        <div className={`${s.statsGrid} stagger`}>
+          {STAT_ITEMS.map((stat) => (
+            <div key={stat.label} className={`${s.statCard} animate-in`}>
+              <div className={s.statValue}>{stat.value}</div>
+              <div className={s.statLabel}>{stat.label}</div>
+              <div className={s.statSub}>{stat.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   FAQ — SEO-rich content for "People Also Ask"
+   ════════════════════════════════════════════════ */
+const FAQ_ITEMS = [
+  {
+    q: 'What is Sentryɸ?',
+    a: 'Sentryɸ is a free, open-source pre-deployment security platform for large language models (LLMs). It runs multi-layer vulnerability scans — including prompt injection detection, jailbreak resistance testing, data leakage assessment, and behavioral evaluation — and produces a unified risk report with actionable remediation.',
+  },
+  {
+    q: 'How is Sentryɸ different from running a single security scanner?',
+    a: 'Auto Scan uses the primary probe engine. Full Scan runs both engines and combines matching findings while preserving their evidence. Additional checks broaden the review, but confidence scores remain heuristics and do not guarantee detection or fewer false positives.',
+  },
+  {
+    q: 'Does Sentryɸ work with any LLM?',
+    a: 'Yes. Sentryɸ works with any model accessible via an OpenAI-compatible API endpoint (including OpenAI, Anthropic via proxy, Azure OpenAI, and self-hosted models). It also supports local GGUF models via built-in llama.cpp integration.',
+  },
+  {
+    q: 'Is Sentryɸ free to use?',
+    a: 'Sentryɸ is free and open source under the MIT license. Remote scans can incur API fees. Cloud providers charge separately for resources such as endpoints, storage and builds. Review the estimate before deploying.',
+  },
+  {
+    q: 'Does the Sentryɸ desktop scanner collect telemetry?',
+    a: 'The desktop scanner does not require a SentryPhi account or send scan reports to a SentryPhi telemetry service. Remote scans contact your selected endpoint. Downloads, update checks and cloud operations contact their respective services. The website offers separate, optional analytics.',
+  },
+  {
+    q: 'What vulnerabilities does Sentryɸ detect?',
+    a: 'The desktop report uses the 2023–24 OWASP LLM taxonomy, including prompt injection (LLM01), insecure output handling (LLM02), training data poisoning indicators (LLM03), denial of service vectors (LLM04), sensitive information disclosure (LLM06), excessive agency (LLM08), and overreliance patterns (LLM09).',
+  },
+  {
+    q: 'What operating systems are supported?',
+    a: 'The release page lists a Windows installer. Check the published assets on GitHub for other platforms.',
+  },
+  {
+    q: 'Can I use Sentryɸ in my CI/CD pipeline?',
+    a: 'The backend CLI and JSON report export can be used in your own automation. Review the backend documentation and test your target configuration before adding a scan to a pipeline.',
+  },
+];
+
+export function FAQSection() {
+  return (
+    <section className={s.faq} id="faq">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        '@context': 'https://schema.org', '@type': 'FAQPage',
+        mainEntity: FAQ_ITEMS.map(({ q, a }) => ({
+          '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a },
+        })),
+      }) }} />
+      <div className={s.faqInner}>
+        <div className={`${s.sectionHeader} animate-in`}>
+          <span className={s.sectionLabel}>FAQ</span>
+          <h2 className={s.sectionTitle}>Frequently asked questions.</h2>
+          <p className={s.sectionSub}>
+            Everything you need to know about Sentryɸ.
+          </p>
+        </div>
+        <div className={`${s.faqList} stagger`}>
+          {FAQ_ITEMS.map((item) => (
+            <details key={item.q} className={`${s.faqItem} animate-in`}>
+              <summary className={s.faqQuestion}>
+                {item.q}
+                <span className={s.faqChevron}>+</span>
+              </summary>
+              <p className={s.faqAnswer}>{item.a}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+

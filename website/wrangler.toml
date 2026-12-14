@@ -1,0 +1,6 @@
+name = "ai-sentry"
+compatibility_date = "2024-09-23"
+pages_build_output_dir = "out"
+
+[vars]
+NODE_VERSION = "20"

@@ -1,19 +1,19 @@
 [build-system]
 requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.backends.legacy:build"
+build-backend = "setuptools.build_meta"
 
 # ─────────────────────────────────────────────────────────────
 #  Project metadata
 # ─────────────────────────────────────────────────────────────
 
 [project]
-name            = "aisentry"
-version         = "0.1.0-dev"
-description     = "AI-SENTRY — LLM Security Orchestration Platform"
+name            = "sentryphi"
+version         = "2.1.0"
+description     = "Sentryɸ — LLM Pre-Deployment Security Platform"
 readme          = "README.md"
 requires-python = ">=3.10"
-license         = { text = "Apache-2.0" }
-keywords        = ["llm", "security", "red-teaming", "ai-safety"]
+license         = { text = "MIT" }
+keywords        = ["llm", "security", "red-teaming", "ai-safety", "sentryphi"]
 
 # Core runtime dependencies — always installed.
 dependencies = [
@@ -28,13 +28,12 @@ dependencies = [
 engines = [
     # Scanning engines — pinned to tested versions.
     # DO NOT change these versions without running the full test suite.
-    "garak==0.9.0.14",          # D-002: Garak pinned
-    "pyrit-ai==0.5.0",          # D-002: PyRIT pinned
-    "deepeval==1.4.0",          # D-002: DeepTeam pinned
+    "garak==0.17.1",            # Validated against the configured probe suite.
+    "pyrit==1.1.0",             # D-020, D-021: PyRIT real package name; pinned to 1.1.0
 ]
 
 reports = [
-    "weasyprint>=61.0,<62.0",   # D-019: PDF renderer (WeasyPrint)
+    "reportlab==5.1.2",   # Native paginated PDF documents, verified release build
 ]
 
 aws = [
@@ -43,6 +42,8 @@ aws = [
 
 dev = [
     "pytest>=7.0",
+    "pypdf>=5",
+    "psutil>=5.9",
     "pytest-cov>=4.0",
     "ruff>=0.4",                # linter + formatter
     "mypy>=1.0",
@@ -60,16 +61,20 @@ dev = [
 # ─────────────────────────────────────────────────────────────
 
 [project.scripts]
-ai-sentry = "cli.main:main"    # matches the command users type
-aisentry  = "cli.main:main"    # alias — works without the hyphen too
+sentryphi = "cli.main:main"    # canonical command for Sentryɸ
+ai-sentry = "cli.main:main"    # legacy alias — preserved for compatibility
+aisentry  = "cli.main:main"    # legacy alias — preserved for compatibility
 
 # ─────────────────────────────────────────────────────────────
 #  Package discovery
 # ─────────────────────────────────────────────────────────────
 
+[tool.setuptools]
+py-modules = ["ipc_server", "export_handler"]
+
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["cli*", "core*"]
+include = ["cli*", "core*", "services*"]
 
 # ─────────────────────────────────────────────────────────────
 #  Tool configuration
@@ -79,6 +84,9 @@ include = ["cli*", "core*"]
 testpaths    = ["tests"]
 pythonpath   = ["."]           # ensures `from core.x import ...` resolves
 addopts      = "-v --tb=short"
+markers      = [
+    "integration: tests that require a live server (fake or real); skipped in pure-unit runs",
+]
 
 [tool.ruff]
 line-length = 100

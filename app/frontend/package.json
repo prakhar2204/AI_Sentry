@@ -1,0 +1,124 @@
+{
+  "name": "sentryphi-frontend",
+  "private": true,
+  "version": "2.1.0",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "dev:electron": "concurrently -k --success first \"vite --host 127.0.0.1 --strictPort\" \"wait-on --timeout 60000 http-get://127.0.0.1:5173 && cross-env ELECTRON_DEV=1 electron .\"",
+    "build": "tsc && vite build",
+    "build:electron": "npm run build && electron-builder",
+    "build:python": "python scripts/build-python.py",
+    "build:all": "npm run build:python && npm run build:electron",
+    "dist": "npm run build:all",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:cloud-auth": "node --test electron/cloud-auth.test.cjs electron/cloud-auth-ipc.test.cjs",
+    "test:watch": "vitest",
+    "test:ui": "vitest --ui",
+    "verify": "python scripts/verify-build.py",
+    "verify:exe": "python scripts/verify-build.py --exe",
+    "release:windows": "npm run build:python && npm run build && electron-builder --win nsis --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.10",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "@vitest/ui": "^2.1.9",
+    "concurrently": "^9.1.2",
+    "cross-env": "^10.1.0",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "jsdom": "^31.0.0",
+    "typescript": "^5.5.3",
+    "vite": "^5.3.4",
+    "vitest": "^2.1.9",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "com.sentryphi.app",
+    "productName": "Sentryφ",
+    "artifactName": "Sentryphi-Setup-${version}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "!electron/**/*.test.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/backend",
+        "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../backend",
+        "to": "backend_src",
+        "filter": [
+          "ipc_server.py",
+          "export_handler.py",
+          "__init__.py",
+          "__main__.py",
+          "core/**/*.py",
+          "services/**/*.py",
+          "cli/**/*.py",
+          "!**/__pycache__/**"
+        ]
+      },
+      {
+        "from": "../../LICENSE",
+        "to": "LICENSE-SentryPhi.txt"
+      },
+      {
+        "from": "../backend/THIRD_PARTY_LICENSES.md",
+        "to": "THIRD_PARTY_LICENSES.md"
+      }
+    ],
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sentryphi"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "public/icon.ico"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "public/icon.png"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "prakhar2204",
+      "repo": "AI_Sentry",
+      "releaseType": "draft"
+    }
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true,
+    "electron-winstaller@5.4.0": true,
+    "electron@33.4.11": true
+  },
+  "license": "MIT"
+}

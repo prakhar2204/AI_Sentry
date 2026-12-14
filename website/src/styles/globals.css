@@ -1,0 +1,179 @@
+/* ─────────────────────────────────────────────
+   AI-SENTRY Website — Global Styles v2
+   ───────────────────────────────────────────── */
+
+@import url('./tokens.css');
+
+/* ── Reset ── */
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  --button-blue: #205bc9;
+  --button-blue-hover: #194ba9;
+  scroll-padding-top: 84px;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-normal);
+  color: var(--text-primary);
+  background-color: var(--bg-page);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+  transition: color var(--duration-fast) var(--ease-default);
+}
+a:hover { color: var(--accent-hover); }
+
+img, svg { display: block; max-width: 100%; }
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  font-size: inherit;
+}
+
+ul, ol { list-style: none; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) { outline: none; }
+
+::selection {
+  background-color: rgba(61, 126, 255, 0.2);
+  color: var(--text-primary);
+}
+
+/* ── Code ── */
+code, pre {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+pre {
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
+  overflow-x: auto;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,0.08);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.14); }
+
+/* ══════════════════════════════════════════
+   ANIMATION SYSTEM v2
+   Scroll-reveal with staggered directional entry
+   ══════════════════════════════════════════ */
+
+/* Base state: invisible, shifted down */
+.animate-in {
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity var(--duration-entry) var(--ease-out),
+    transform var(--duration-entry) var(--ease-out);
+  will-change: opacity, transform;
+}
+
+.animate-in.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Directional variants */
+.animate-left {
+  opacity: 0;
+  transform: translateX(-32px);
+  transition:
+    opacity var(--duration-entry) var(--ease-out),
+    transform var(--duration-entry) var(--ease-out);
+}
+
+.animate-left.visible {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.animate-right {
+  opacity: 0;
+  transform: translateX(32px);
+  transition:
+    opacity var(--duration-entry) var(--ease-out),
+    transform var(--duration-entry) var(--ease-out);
+}
+
+.animate-right.visible {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* Scale variant for cards */
+.animate-scale {
+  opacity: 0;
+  transform: scale(0.95);
+  transition:
+    opacity var(--duration-entry) var(--ease-out),
+    transform var(--duration-entry) var(--ease-out);
+}
+
+.animate-scale.visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Stagger delays (children of .stagger parent) */
+.stagger > *:nth-child(1) { transition-delay: 0ms; }
+.stagger > *:nth-child(2) { transition-delay: 80ms; }
+.stagger > *:nth-child(3) { transition-delay: 160ms; }
+.stagger > *:nth-child(4) { transition-delay: 240ms; }
+.stagger > *:nth-child(5) { transition-delay: 320ms; }
+.stagger > *:nth-child(6) { transition-delay: 400ms; }
+
+/* Logo scan animation */
+.logo-scan-line {
+  animation: logoScan 3s ease-in-out infinite;
+}
+
+@keyframes logoScan {
+  0%, 100% { opacity: 0.3; transform: translateY(-2px); }
+  50%      { opacity: 0.9; transform: translateY(2px); }
+}
+
+.breadcrumbs { position: relative; top: var(--nav-height); padding: 10px var(--space-lg); font-size: 0.85rem; color: var(--text-secondary); }
+.breadcrumbs a { color: var(--accent); }
+
+.analytics-preference { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; padding: 16px; color: var(--text-secondary); }
+.analytics-preference button { background: var(--bg-surface); color: var(--text-primary); padding: 6px 10px; border: 1px solid var(--border-subtle); border-radius: 4px; cursor: pointer; }
+
+@media (max-width: 640px) {
+  .animate-left, .animate-right { transform: translateY(12px); }
+  .animate-left.visible, .animate-right.visible { transform: none; }
+}
+@media (prefers-reduced-motion: reduce), (scripting: none) {
+  .animate-in, .animate-scale, .animate-left, .animate-right { opacity: 1; transform: none; transition: none; }
+}
